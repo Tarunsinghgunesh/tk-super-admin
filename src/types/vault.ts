@@ -1,0 +1,205 @@
+export type VerticalType = "tapserve" | "webcraft" | "brandboost";
+
+export type PropertyStatus = "active" | "suspended" | "trial";
+export type PaymentMode = "upi" | "cash";
+export type LedgerStatus = "unpaid" | "settled";
+
+export interface AppSettings {
+  id: string;
+  global_commission_rate: number;
+  default_upi_vpa: string;
+  founder_name: string;
+  company_name: string;
+  company_address: string;
+  company_phone: string;
+  company_website: string;
+  updated_at: string;
+}
+
+export interface Property {
+  id: string;
+  name: string;
+  city: string;
+  property_code: string;
+  sync_code: string;
+  commission_rate: number;
+  status: PropertyStatus;
+  suspension_reason: string | null;
+  upi_id: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  created_at: string;
+}
+
+export interface TapServeLedgerEntry {
+  id: string;
+  property_id: string;
+  order_ref: string;
+  base_total: number;
+  commission_rate_applied: number;
+  commission_amount: number;
+  payment_mode: PaymentMode;
+  status: LedgerStatus;
+  created_at: string;
+}
+
+export interface WebCraftClient {
+  id: string;
+  client_name: string;
+  business_name: string;
+  domain: string;
+  tech_stack: string;
+  project_value: number;
+  paid_amount: number;
+  renewal_date: string;
+  hosting_status: "healthy" | "expiring_soon" | "overdue" | "suspended";
+  status: "active" | "maintenance" | "completed" | "paused";
+  created_at: string;
+}
+
+export interface BrandBoostClient {
+  id: string;
+  client_name: string;
+  business_name: string;
+  monthly_retainer: number;
+  meta_ad_spend: number;
+  google_ad_spend: number;
+  reels_committed: number;
+  reels_delivered: number;
+  roas: number;
+  status: "active" | "onboarding" | "paused";
+  campaign_notes: string;
+  created_at: string;
+}
+
+export interface InvoiceLineItem {
+  description: string;
+  qty: number;
+  rate: number;
+  amount: number;
+}
+
+export interface Invoice {
+  id: string;
+  invoice_number: string;
+  vertical: VerticalType;
+  client_name: string;
+  business_name: string;
+  client_email: string | null;
+  client_phone: string | null;
+  client_address: string | null;
+  items: InvoiceLineItem[];
+  subtotal: number;
+  discount_amount: number;
+  gst_rate: number;
+  gst_amount: number;
+  total_amount: number;
+  payment_status: "unpaid" | "partial" | "paid" | "overdue";
+  due_date: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface Agreement {
+  id: string;
+  agreement_number: string;
+  vertical: VerticalType;
+  client_name: string;
+  business_name: string;
+  client_email: string | null;
+  client_phone: string | null;
+  client_address: string | null;
+  title: string;
+  scope_items: string[];
+  contract_value: number;
+  gst_applicable: boolean;
+  discount_amount: number;
+  effective_date: string;
+  end_date: string | null;
+  status: "draft" | "sent" | "signed" | "active" | "expired";
+  terms: string;
+  created_at: string;
+}
+
+export type InboxChannel = "gmail" | "whatsapp" | "instagram" | "website_lead";
+
+export interface InboxMessage {
+  id: string;
+  channel: InboxChannel;
+  sender_name: string;
+  sender_handle: string;
+  subject: string;
+  preview: string;
+  body: string;
+  priority: "urgent" | "high" | "normal" | "low";
+  is_read: boolean;
+  reply_notes: string;
+  status: "open" | "replied" | "archived";
+  created_at: string;
+}
+
+export type TeamMember = "Tarun Singh" | "Anirudh Singh" | "Krishna Lodhi";
+
+export interface TeamTask {
+  id: string;
+  title: string;
+  description: string;
+  assignee: TeamMember;
+  vertical: VerticalType | "internal";
+  status: "todo" | "in_progress" | "review" | "done";
+  needs_approval: boolean;
+  approved_by: string | null;
+  approved_at: string | null;
+  due_date: string;
+  created_at: string;
+}
+
+export interface QuickLink {
+  id: string;
+  label: string;
+  slug: string;
+  target_url: string;
+  vertical: VerticalType | "internal";
+  clicks: number;
+  created_at: string;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: string;
+  actor: string;
+  action: string;
+  target: string;
+  old_value: string | null;
+  new_value: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface VaultDatabase {
+  settings: AppSettings;
+  properties: Property[];
+  tapserve_ledger: TapServeLedgerEntry[];
+  webcraft_clients: WebCraftClient[];
+  brandboost_clients: BrandBoostClient[];
+  invoices: Invoice[];
+  agreements: Agreement[];
+  inbox_messages: InboxMessage[];
+  team_tasks: TeamTask[];
+  quick_links: QuickLink[];
+  push_subscriptions: PushSubscriptionRecord[];
+  audit_logs: AuditLog[];
+  counters: {
+    invoice_seq: number;
+    agreement_seq: number;
+    property_seq: number;
+  };
+}

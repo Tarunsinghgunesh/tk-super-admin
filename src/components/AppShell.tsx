@@ -1,0 +1,300 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Bell,
+  Building2,
+  CheckSquare,
+  FileSpreadsheet,
+  Globe,
+  History,
+  Inbox,
+  LayoutDashboard,
+  LogOut,
+  Megaphone,
+  Menu,
+  Search,
+  Settings,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import { AskAiDrawer } from "./AskAiDrawer";
+import { CommandSearchModal } from "./CommandSearchModal";
+import { useVault } from "./VaultProvider";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/tapserve", label: "TapServe Control", icon: Building2 },
+  { href: "/webcraft", label: "WebCraft Clients", icon: Globe },
+  { href: "/brandboost", label: "BrandBoost Clients", icon: Megaphone },
+  { href: "/billing", label: "Billing & Agreements", icon: FileSpreadsheet },
+  { href: "/inbox", label: "Unified Inbox", icon: Inbox },
+  { href: "/team", label: "Team & Approvals", icon: CheckSquare },
+  { href: "/history", label: "Audit History", icon: History },
+  { href: "/settings", label: "Settings & Apps", icon: Settings },
+];
+
+export function AppShell({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { data, soundMuted, toggleMute, pushPermission, enablePushNotifications } = useVault();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const unreadInboxCount = data?.inbox_messages.filter((m) => !m.is_read).length ?? 0;
+  const pendingApprovalCount =
+    data?.team_tasks.filter((t) => t.needs_approval && !t.approved_at).length ?? 0;
+  const alertTotal = unreadInboxCount + pendingApprovalCount;
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+      if (e.key === "Escape") {
+        setSearchOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  return (
+    <div className="min-h-screen flex bg-transparent text-[#1F171A]">
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 bg-[#1F171A]/35 backdrop-blur-xs lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-72 shrink-0 flex flex-col bg-white/90 backdrop-blur-2xl border-r border-[#FDE2E7] transition-transform duration-200 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        }`}
+      >
+        <div className="px-5 py-5 flex items-center justify-between border-b border-[#FFF1F3]">
+          <Link href="/" className="flex items-center gap-3">
+            <Image
+              src="/icon-192.png"
+              alt="TK Web Solutions"
+              width={40}
+              height={40}
+              className="h-10 w-10 rounded-xl shadow-md border border-[#FDE2E7]"
+            />
+            <div>
+              <p className="text-sm font-extrabold tracking-tight text-[#6E142C]">
+                TK Super Admin OS
+              </p>
+              <p className="text-[11px] font-medium text-[#6B5A60]">vault.tkwebsolutions.in</p>
+            </div>
+          </Link>
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="lg:hidden rounded-lg p-1.5 text-[#6B5A60] hover:bg-[#FFF1F3]"
+            aria-label="Close sidebar"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const active = pathname === item.href;
+            const Icon = item.icon;
+            const badge =
+              item.href === "/inbox"
+                ? unreadInboxCount
+                : item.href === "/team"
+                  ? pendingApprovalCount
+                  : 0;
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setSidebarOpen(false)}
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition-all ${
+                  active
+                    ? "bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white shadow-md shadow-[#8B1E3F]/20"
+                    : "text-[#4A3B40] hover:bg-[#FFF1F3] hover:text-[#8B1E3F]"
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                {badge > 0 && (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                      active ? "bg-white text-[#8B1E3F]" : "bg-[#8B1E3F] text-white"
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-[#FFF1F3]">
+          <div className="rounded-2xl glass-pink p-3.5">
+            <p className="text-xs font-bold text-[#6E142C]">Tarun Singh</p>
+            <p className="text-[11px] text-[#6B5A60]">Founder • Bharatpur, RJ</p>
+            <button
+              onClick={handleLogout}
+              className="mt-3 w-full flex items-center justify-center gap-2 rounded-xl bg-white border border-[#FDE2E7] px-3 py-2 text-xs font-semibold text-[#8B1E3F] hover:bg-[#8B1E3F] hover:text-white transition-colors"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Lock & Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Frosted Top Header */}
+        <header className="no-print sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-[#FDE2E7] px-4 sm:px-6 py-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                onClick={() => setSidebarOpen(true)}
+                className="lg:hidden rounded-xl p-2 bg-[#FFF1F3] text-[#8B1E3F]"
+                aria-label="Open menu"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-lg sm:text-xl font-extrabold text-[#1F171A] truncate">
+                  {title}
+                </h1>
+                {subtitle && (
+                  <p className="text-xs text-[#6B5A60] truncate">{subtitle}</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setSearchOpen(true)}
+                className="flex items-center gap-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FDE2E7] border border-[#FDE2E7] px-3 py-2 text-xs font-semibold text-[#6E142C] transition-colors"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Search Vault</span>
+                <kbd className="hidden md:inline-block rounded bg-white px-1.5 py-0.5 text-[10px] font-mono text-[#8B1E3F] border border-[#FDE2E7]">
+                  Ctrl+K
+                </kbd>
+              </button>
+
+              <button
+                onClick={toggleMute}
+                title={soundMuted ? "Unmute Alert Chime" : "Mute Alert Chime"}
+                className={`rounded-xl p-2 border transition-colors ${
+                  soundMuted
+                    ? "bg-white border-[#FDE2E7] text-[#6B5A60]"
+                    : "bg-[#FFF1F3] border-[#FDE2E7] text-[#8B1E3F]"
+                }`}
+                aria-label={soundMuted ? "Unmute Alert Tone" : "Mute Alert Tone"}
+              >
+                {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+
+              <div className="relative">
+                <button
+                  onClick={() => setNotifOpen((p) => !p)}
+                  className="relative rounded-xl p-2 bg-[#FFF1F3] border border-[#FDE2E7] text-[#8B1E3F] hover:bg-[#FDE2E7]"
+                  aria-label="Alerts & Notifications"
+                >
+                  <Bell className="h-4 w-4" />
+                  {alertTotal > 0 && (
+                    <span className="absolute -top-1 -right-1 h-4 min-w-4 px-1 rounded-full bg-[#8B1E3F] text-white text-[10px] font-bold flex items-center justify-center">
+                      {alertTotal}
+                    </span>
+                  )}
+                </button>
+                {notifOpen && (
+                  <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white shadow-2xl border border-[#FDE2E7] p-4 z-50">
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-xs font-bold text-[#6E142C]">Command Alerts</p>
+                      {pushPermission !== "granted" && (
+                        <button
+                          onClick={enablePushNotifications}
+                          className="text-[11px] font-semibold text-white bg-[#8B1E3F] px-2.5 py-1 rounded-lg hover:bg-[#6E142C]"
+                        >
+                          Enable Push
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {data?.inbox_messages
+                        .filter((m) => !m.is_read)
+                        .slice(0, 4)
+                        .map((m) => (
+                          <Link
+                            key={m.id}
+                            href="/inbox"
+                            onClick={() => setNotifOpen(false)}
+                            className="block rounded-xl bg-[#FFF1F3]/70 p-2.5 hover:bg-[#FFF1F3]"
+                          >
+                            <p className="text-xs font-semibold text-[#1F171A] truncate">
+                              {m.sender_name}
+                            </p>
+                            <p className="text-[11px] text-[#6B5A60] truncate">{m.subject}</p>
+                          </Link>
+                        ))}
+                      {alertTotal === 0 && (
+                        <p className="text-xs text-[#6B5A60] py-3 text-center">
+                          All caught up! Zero unread alerts.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => setAiOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white px-3.5 py-2 text-xs font-bold shadow-md shadow-[#8B1E3F]/20 transition-all"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#FDE2E7]" />
+                <span>Ask AI</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+      </div>
+
+      <CommandSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <AskAiDrawer open={aiOpen} onClose={() => setAiOpen(false)} />
+    </div>
+  );
+}

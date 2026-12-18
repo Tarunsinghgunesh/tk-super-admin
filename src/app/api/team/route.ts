@@ -1,0 +1,135 @@
+import crypto from "crypto";
+import { NextResponse } from "next/server";
+import { requireFounderSession } from "@/lib/auth";
+import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import { getClientIp } from "@/lib/rateLimit";
+import { sanitizeText } from "@/lib/sanitize";
+import { createTaskSchema, updateTaskSchema } from "@/lib/validation";
+import { TeamTask } from "@/types/vault";
+
+export async function POST(req: Request) {
+  const auth = await requireFounderSession();
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+
+  const parsed = createTaskSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Validation failed." }, { status: 400 });
+  }
+
+  const d = parsed.data;
+  const row: TeamTask = {
+    id: crypto.randomUUID(),
+    title: sanitizeText(d.title, 180),
+    description: sanitizeText(d.description, 1000),
+    assignee: d.assignee,
+    vertical: d.vertical,
+    status: d.status,
+    needs_approval: d.needs_approval,
+    approved_by: null,
+    approved_at: null,
+    due_date: sanitizeText(d.due_date, 30),
+    created_at: new Date().toISOString(),
+  };
+
+  const created = await mutateLocalOrSupabase(
+    async (sb) => {
+      const { data, error } = await sb.from("team_tasks").insert(row).select().single();
+      if (error || !data) throw new Error(error?.message || "Insert failed");
+      return data as TeamTask;
+    },
+    (db) => {
+      db.team_tasks.unshift(row);
+      return row;
+    }
+  );
+
+  await recordAuditLog({
+    actor: auth.session.name,
+    action: "TEAM_TASK_CREATED",
+    target: `${created.title} -> ${created.assignee}`,
+    new_value: `status=${created.status}, needs_approval=${created.needs_approval}`,
+    ip_address: getClientIp(req.headers),
+  });
+
+  return NextResponse.json({ ok: true, task: created }, { status: 201 });
+}
+
+export async function PATCH(req: Request) {
+  const auth = await requireFounderSession();
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+
+  const parsed = updateTaskSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Validation failed." }, { status: 400 });
+  }
+
+  const d = parsed.data;
+  const result = await mutateLocalOrSupabase(
+    async (sb) => {
+      const { data: before } = await sb.from("team_tasks").select("*").eq("id", d.id).single();
+      if (!before) return null;
+
+      const patch: Partial<TeamTask> = {};
+      if (d.status !== undefined) patch.status = d.status;
+      if (d.needs_approval !== undefined) patch.needs_approval = d.needs_approval;
+      if (d.approve) {
+        patch.needs_approval = false;
+        patch.status = "done";
+        patch.approved_by = auth.session.name;
+        patch.approved_at = new Date().toISOString();
+      }
+
+      const { data: after, error } = await sb
+        .from("team_tasks")
+        .update(patch)
+        .eq("id", d.id)
+        .select()
+        .single();
+      if (error || !after) return null;
+      return { before: before as TeamTask, after: after as TeamTask };
+    },
+    (db) => {
+      const row = db.team_tasks.find((t) => t.id === d.id);
+      if (!row) return null;
+      const before = { ...row };
+      if (d.status !== undefined) row.status = d.status;
+      if (d.needs_approval !== undefined) row.needs_approval = d.needs_approval;
+      if (d.approve) {
+        row.needs_approval = false;
+        row.status = "done";
+        row.approved_by = auth.session.name;
+        row.approved_at = new Date().toISOString();
+      }
+      return { before, after: row };
+    }
+  );
+
+  if (!result) {
+    return NextResponse.json({ error: "Task not found." }, { status: 404 });
+  }
+
+  await recordAuditLog({
+    actor: auth.session.name,
+    action: d.approve ? "TEAM_TASK_APPROVED" : "TEAM_TASK_UPDATED",
+    target: `${result.after.title} (${result.after.assignee})`,
+    old_value: `${result.before.status}${result.before.needs_approval ? " (Needs Approval)" : ""}`,
+    new_value: `${result.after.status}${result.after.approved_by ? ` (Approved by ${result.after.approved_by})` : ""}`,
+    ip_address: getClientIp(req.headers),
+  });
+
+  return NextResponse.json({ ok: true, task: result.after });
+}

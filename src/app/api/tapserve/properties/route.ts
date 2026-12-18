@@ -1,0 +1,233 @@
+import crypto from "crypto";
+import { NextResponse } from "next/server";
+import { requireFounderSession } from "@/lib/auth";
+import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import { dispatchWebPushNotifications } from "@/lib/push";
+import { getClientIp } from "@/lib/rateLimit";
+import { sanitizeEmail, sanitizeOptionalText, sanitizeText } from "@/lib/sanitize";
+import { createPropertySchema, updatePropertySchema } from "@/lib/validation";
+import { Property } from "@/types/vault";
+
+export async function GET() {
+  const auth = await requireFounderSession();
+  if (!auth.ok) return auth.response;
+  const db = await loadVaultSnapshot();
+  return NextResponse.json({
+    properties: db.properties,
+    ledger: db.tapserve_ledger,
+    global_commission_rate: db.settings.global_commission_rate,
+  });
+}
+
+export async function POST(req: Request) {
+  const auth = await requireFounderSession();
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+
+  const parsed = createPropertySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed.", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const ip = getClientIp(req.headers);
+  const input = parsed.data;
+  const cleanName = sanitizeText(input.name, 120);
+  const cleanCity = sanitizeText(input.city, 80);
+  const cityPrefix = cleanCity.replace(/[^a-zA-Z]/g, "").slice(0, 3).toUpperCase() || "IND";
+  const namePrefix = cleanName.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "PROP";
+  const randHex = crypto.randomBytes(2).toString("hex").toUpperCase();
+  const syncCode = `SYNC-${namePrefix}-${randHex}`;
+
+  const created = await mutateLocalOrSupabase(
+    async (sb) => {
+      const { count } = await sb.from("properties").select("*", { count: "exact", head: true });
+      const seq = (count ?? 100) + 101;
+      const propertyCode = `TS-${cityPrefix}-${seq}`;
+      const row: Property = {
+        id: crypto.randomUUID(),
+        name: cleanName,
+        city: cleanCity,
+        property_code: propertyCode,
+        sync_code: syncCode,
+        commission_rate: Number(input.commission_rate.toFixed(2)),
+        status: input.status,
+        suspension_reason: null,
+        upi_id: sanitizeOptionalText(input.upi_id, 120),
+        contact_phone: sanitizeOptionalText(input.contact_phone, 30),
+        contact_email: input.contact_email ? sanitizeEmail(input.contact_email) : null,
+        created_at: new Date().toISOString(),
+      };
+      const { data, error } = await sb.from("properties").insert(row).select().single();
+      if (error || !data) throw new Error(error?.message || "Failed to create property");
+      return data as Property;
+    },
+    (db) => {
+      db.counters.property_seq += 1;
+      const propertyCode = `TS-${cityPrefix}-${db.counters.property_seq}`;
+      const row: Property = {
+        id: crypto.randomUUID(),
+        name: cleanName,
+        city: cleanCity,
+        property_code: propertyCode,
+        sync_code: syncCode,
+        commission_rate: Number(input.commission_rate.toFixed(2)),
+        status: input.status,
+        suspension_reason: null,
+        upi_id: sanitizeOptionalText(input.upi_id, 120),
+        contact_phone: sanitizeOptionalText(input.contact_phone, 30),
+        contact_email: input.contact_email ? sanitizeEmail(input.contact_email) : null,
+        created_at: new Date().toISOString(),
+      };
+      db.properties.unshift(row);
+      return row;
+    }
+  );
+
+  await recordAuditLog({
+    actor: auth.session.name,
+    action: "PROPERTY_ONBOARDED",
+    target: `${created.name} (${created.property_code})`,
+    old_value: null,
+    new_value: `rate=${created.commission_rate}%, status=${created.status}`,
+    ip_address: ip,
+  });
+
+  const snapshot = await loadVaultSnapshot();
+  await dispatchWebPushNotifications(snapshot.push_subscriptions, {
+    title: "New TapServe Property Onboarded",
+    body: `${created.name} (${created.property_code}) added at ${created.commission_rate}% commission.`,
+    url: "/tapserve",
+  });
+
+  return NextResponse.json({ ok: true, property: created }, { status: 201 });
+}
+
+export async function PATCH(req: Request) {
+  const auth = await requireFounderSession();
+  if (!auth.ok) return auth.response;
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
+  }
+
+  const parsed = updatePropertySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed.", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const input = parsed.data;
+  const ip = getClientIp(req.headers);
+
+  const result = await mutateLocalOrSupabase(
+    async (sb) => {
+      const { data: existing, error: fetchErr } = await sb
+        .from("properties")
+        .select("*")
+        .eq("id", input.id)
+        .single();
+      if (fetchErr || !existing) return null;
+
+      const patch: Partial<Property> = {};
+      if (input.commission_rate !== undefined) {
+        patch.commission_rate = Number(input.commission_rate.toFixed(2));
+      }
+      if (input.status !== undefined) {
+        patch.status = input.status;
+        patch.suspension_reason =
+          input.status === "suspended"
+            ? sanitizeOptionalText(input.suspension_reason, 300) || "Suspended by Founder"
+            : null;
+      } else if (input.suspension_reason !== undefined) {
+        patch.suspension_reason = sanitizeOptionalText(input.suspension_reason, 300);
+      }
+      if (input.upi_id !== undefined) patch.upi_id = sanitizeOptionalText(input.upi_id, 120);
+      if (input.contact_phone !== undefined)
+        patch.contact_phone = sanitizeOptionalText(input.contact_phone, 30);
+      if (input.contact_email !== undefined)
+        patch.contact_email = input.contact_email ? sanitizeEmail(input.contact_email) : null;
+
+      const { data: updated, error: updErr } = await sb
+        .from("properties")
+        .update(patch)
+        .eq("id", input.id)
+        .select()
+        .single();
+      if (updErr || !updated) throw new Error(updErr?.message || "Update failed");
+      return { before: existing as Property, after: updated as Property };
+    },
+    (db) => {
+      const idx = db.properties.findIndex((p) => p.id === input.id);
+      if (idx === -1) return null;
+      const before = { ...db.properties[idx] };
+      const next = { ...db.properties[idx] };
+
+      if (input.commission_rate !== undefined) {
+        next.commission_rate = Number(input.commission_rate.toFixed(2));
+      }
+      if (input.status !== undefined) {
+        next.status = input.status;
+        next.suspension_reason =
+          input.status === "suspended"
+            ? sanitizeOptionalText(input.suspension_reason, 300) || "Suspended by Founder"
+            : null;
+      } else if (input.suspension_reason !== undefined) {
+        next.suspension_reason = sanitizeOptionalText(input.suspension_reason, 300);
+      }
+      if (input.upi_id !== undefined) next.upi_id = sanitizeOptionalText(input.upi_id, 120);
+      if (input.contact_phone !== undefined)
+        next.contact_phone = sanitizeOptionalText(input.contact_phone, 30);
+      if (input.contact_email !== undefined)
+        next.contact_email = input.contact_email ? sanitizeEmail(input.contact_email) : null;
+
+      db.properties[idx] = next;
+      return { before, after: next };
+    }
+  );
+
+  if (!result) {
+    return NextResponse.json({ error: "Property not found." }, { status: 404 });
+  }
+
+  if (result.before.commission_rate !== result.after.commission_rate) {
+    await recordAuditLog({
+      actor: auth.session.name,
+      action: "COMMISSION_RATE_UPDATED",
+      target: `${result.after.name} (${result.after.property_code})`,
+      old_value: `${result.before.commission_rate}%`,
+      new_value: `${result.after.commission_rate}%`,
+      ip_address: ip,
+    });
+  }
+
+  if (result.before.status !== result.after.status) {
+    await recordAuditLog({
+      actor: auth.session.name,
+      action:
+        result.after.status === "suspended" ? "PROPERTY_SUSPENDED" : "PROPERTY_STATUS_CHANGED",
+      target: `${result.after.name} (${result.after.property_code})`,
+      old_value: result.before.status,
+      new_value:
+        result.after.status === "suspended"
+          ? `suspended (${result.after.suspension_reason || "No reason"})`
+          : result.after.status,
+      ip_address: ip,
+    });
+  }
+
+  return NextResponse.json({ ok: true, property: result.after });
+}
