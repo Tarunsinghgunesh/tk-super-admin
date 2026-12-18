@@ -1,10 +1,20 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { BellRing, CheckCircle2, Plug, Save, Volume2 } from "lucide-react";
+import {
+  BellRing,
+  Building,
+  CheckCircle2,
+  CreditCard,
+  Plug,
+  Save,
+  Sliders,
+  Volume2,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
-import { playAlertChime } from "@/lib/audioChime";
+import { playAlertChime, setSavedAlertTone, setSoundMuted } from "@/lib/audioChime";
+import { AlertTone } from "@/types/vault";
 
 export default function SettingsPage() {
   const {
@@ -16,39 +26,81 @@ export default function SettingsPage() {
     enablePushNotifications,
   } = useVault();
 
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
-    global_commission_rate: "3.00",
-    default_upi_vpa: "",
+    company_name: "TK Web Solutions",
+    founder_name: "Tarun Singh",
     company_address: "",
     company_phone: "",
+    company_email: "",
+    company_website: "tkwebsolutions.in",
+    gst_udyam_note: "",
+    document_footer_text: "",
+    global_commission_rate: "3.00",
+    default_suspension_message: "",
+    default_upi_vpa: "tarun.8240@ptyes",
+    invoice_prefix: "TK-INV-2026-",
+    agreement_prefix: "TK-AGR-2026-",
+    default_gst_rate: "18",
+    alert_chime_enabled: true,
+    alert_tone: "soft-chime" as AlertTone,
+    push_notifications_enabled: true,
   });
 
   useEffect(() => {
     if (!data) return;
+    const s = data.settings;
     setForm({
-      global_commission_rate: String(data.settings.global_commission_rate),
-      default_upi_vpa: data.settings.default_upi_vpa,
-      company_address: data.settings.company_address,
-      company_phone: data.settings.company_phone,
+      company_name: s.company_name,
+      founder_name: s.founder_name,
+      company_address: s.company_address,
+      company_phone: s.company_phone,
+      company_email: s.company_email,
+      company_website: s.company_website,
+      gst_udyam_note: s.gst_udyam_note,
+      document_footer_text: s.document_footer_text,
+      global_commission_rate: String(s.global_commission_rate),
+      default_suspension_message: s.default_suspension_message,
+      default_upi_vpa: s.default_upi_vpa,
+      invoice_prefix: s.invoice_prefix,
+      agreement_prefix: s.agreement_prefix,
+      default_gst_rate: String(s.default_gst_rate),
+      alert_chime_enabled: s.alert_chime_enabled,
+      alert_tone: s.alert_tone,
+      push_notifications_enabled: s.push_notifications_enabled,
     });
   }, [data]);
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        global_commission_rate: Number(form.global_commission_rate),
-      }),
-    });
-    if (!res.ok) {
-      notify("Save Failed", "Check your settings fields.", "error");
-      return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          global_commission_rate: Number(form.global_commission_rate),
+          default_gst_rate: Number(form.default_gst_rate),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("Save Failed", json.error || "Check your settings fields.", "error");
+        return;
+      }
+      setSavedAlertTone(form.alert_tone);
+      setSoundMuted(!form.alert_chime_enabled);
+      notify(
+        "Live Settings Saved",
+        "All dashboard, billing & TapServe public defaults updated immediately.",
+        "success",
+        form.alert_chime_enabled
+      );
+      await refreshData();
+    } finally {
+      setSaving(false);
     }
-    notify("Settings Updated", "Global defaults saved and logged.");
-    await refreshData();
   }
 
   async function handleTestPush() {
@@ -56,13 +108,13 @@ export default function SettingsPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: "TK Super Admin OS Test Alert",
+        title: `${form.company_name} Alert Test`,
         body: "Web Push + Alert Chime pipeline verified on your device.",
         url: "/settings",
       }),
     });
     const json = await res.json();
-    playAlertChime(true);
+    playAlertChime(true, form.alert_tone);
     if (res.ok) {
       notify(
         "Push Test Dispatched",
@@ -115,128 +167,323 @@ export default function SettingsPage() {
 
   return (
     <AppShell
-      title="Settings & Connected Apps"
-      subtitle="Global defaults, UPI VPA, Web Push + Alert Tone diagnostics & integration health"
+      title="Live Settings & Connected Apps"
+      subtitle="Edit agency branding, TapServe controls, billing prefixes & alert tones directly from the dashboard"
     >
       {loading || !data ? (
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <form
-              onSubmit={handleSaveSettings}
-              className="lg:col-span-7 glass-card rounded-2xl p-6 space-y-4"
-            >
-              <h2 className="text-base font-extrabold text-[#6E142C]">
-                Global Agency & TapServe Configuration
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[#4A3B40] mb-1">
-                    Global Default Commission (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    min="0"
-                    max="50"
-                    value={form.global_commission_rate}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, global_commission_rate: e.target.value }))
-                    }
-                    className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#4A3B40] mb-1">
-                    Primary UPI VPA
-                  </label>
-                  <input
-                    required
-                    value={form.default_upi_vpa}
-                    onChange={(e) => setForm((f) => ({ ...f, default_upi_vpa: e.target.value }))}
-                    className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#4A3B40] mb-1">
-                  Official Address (Invoices & Agreements)
-                </label>
-                <input
-                  required
-                  value={form.company_address}
-                  onChange={(e) => setForm((f) => ({ ...f, company_address: e.target.value }))}
-                  className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#4A3B40] mb-1">
-                  Official Phone
-                </label>
-                <input
-                  required
-                  value={form.company_phone}
-                  onChange={(e) => setForm((f) => ({ ...f, company_phone: e.target.value }))}
-                  className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-5 py-2.5 text-xs font-bold shadow"
-              >
-                <Save className="h-4 w-4" />
-                Save Global Settings
-              </button>
-            </form>
-
-            {/* Push & Chime Tester */}
-            <div className="lg:col-span-5 glass-pink rounded-2xl p-6 space-y-4 flex flex-col justify-between">
-              <div>
-                <h2 className="text-base font-extrabold text-[#6E142C]">
-                  PWA Push & Alert Chime Diagnostics
+          <form onSubmit={handleSaveSettings} className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* 1. Agency Branding */}
+              <div className="glass-card rounded-2xl p-6 space-y-4">
+                <h2 className="text-sm font-extrabold text-[#6E142C] flex items-center gap-2">
+                  <Building className="h-4 w-4 text-[#8B1E3F]" />
+                  Agency Branding & Legal Footer
                 </h2>
-                <p className="text-xs text-[#6B5A60] mt-1">
-                  Verify Web Push notifications (VAPID) and the Web Audio API alert chime for payment alerts, client leads, and TapServe orders.
-                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Business Name
+                    </label>
+                    <input
+                      required
+                      value={form.company_name}
+                      onChange={(e) => setForm((f) => ({ ...f, company_name: e.target.value }))}
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Founder Name
+                    </label>
+                    <input
+                      required
+                      value={form.founder_name}
+                      onChange={(e) => setForm((f) => ({ ...f, founder_name: e.target.value }))}
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-semibold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Phone
+                    </label>
+                    <input
+                      required
+                      value={form.company_phone}
+                      onChange={(e) => setForm((f) => ({ ...f, company_phone: e.target.value }))}
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Email
+                    </label>
+                    <input
+                      required
+                      type="email"
+                      value={form.company_email}
+                      onChange={(e) => setForm((f) => ({ ...f, company_email: e.target.value }))}
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Website
+                    </label>
+                    <input
+                      required
+                      value={form.company_website}
+                      onChange={(e) => setForm((f) => ({ ...f, company_website: e.target.value }))}
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Address
+                    </label>
+                    <input
+                      required
+                      value={form.company_address}
+                      onChange={(e) => setForm((f) => ({ ...f, company_address: e.target.value }))}
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                    GST / Udyam Registration Note
+                  </label>
+                  <input
+                    value={form.gst_udyam_note}
+                    onChange={(e) => setForm((f) => ({ ...f, gst_udyam_note: e.target.value }))}
+                    className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                    Invoice / Agreement / Report Footer Text
+                  </label>
+                  <input
+                    value={form.document_footer_text}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, document_footer_text: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-2.5">
+              {/* 2. TapServe Global Controls & Payments/Billing */}
+              <div className="space-y-6">
+                <div className="glass-card rounded-2xl p-6 space-y-4">
+                  <h2 className="text-sm font-extrabold text-[#6E142C] flex items-center gap-2">
+                    <Sliders className="h-4 w-4 text-[#8B1E3F]" />
+                    TapServe Global Controls (Exposed to Client Apps)
+                  </h2>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Default Global Commission %
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="50"
+                      value={form.global_commission_rate}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, global_commission_rate: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                      Default Suspension / Payment-Due Message
+                    </label>
+                    <textarea
+                      rows={2}
+                      required
+                      value={form.default_suspension_message}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, default_suspension_message: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-[#FDE2E7] bg-white p-2.5 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="glass-card rounded-2xl p-6 space-y-4">
+                  <h2 className="text-sm font-extrabold text-[#6E142C] flex items-center gap-2">
+                    <CreditCard className="h-4 w-4 text-[#8B1E3F]" />
+                    Payments & Billing Defaults
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Default UPI VPA
+                      </label>
+                      <input
+                        required
+                        value={form.default_upi_vpa}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, default_upi_vpa: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Default GST %
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="28"
+                        step="0.5"
+                        value={form.default_gst_rate}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, default_gst_rate: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Invoice Prefix
+                      </label>
+                      <input
+                        required
+                        value={form.invoice_prefix}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, invoice_prefix: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Agreement Prefix
+                      </label>
+                      <input
+                        required
+                        value={form.agreement_prefix}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, agreement_prefix: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Notifications & Diagnostics */}
+            <div className="glass-pink rounded-2xl p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+              <div className="lg:col-span-7 space-y-3">
+                <h2 className="text-sm font-extrabold text-[#6E142C]">
+                  Notifications & Alert Chime Preferences
+                </h2>
+                <div className="flex flex-wrap items-center gap-5 text-xs font-semibold text-[#4A3B40]">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.alert_chime_enabled}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, alert_chime_enabled: e.target.checked }))
+                      }
+                      className="accent-[#8B1E3F]"
+                    />
+                    Alert Chime Default ON
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.push_notifications_enabled}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, push_notifications_enabled: e.target.checked }))
+                      }
+                      className="accent-[#8B1E3F]"
+                    />
+                    Push Alerts Enabled
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    <span>Tone:</span>
+                    <select
+                      value={form.alert_tone}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, alert_tone: e.target.value as AlertTone }))
+                      }
+                      className="rounded-xl border border-[#FDE2E7] bg-white px-3 py-1.5 text-xs font-bold text-[#6E142C]"
+                    >
+                      <option value="soft-chime">Soft Chime</option>
+                      <option value="crisp-bell">Crisp Bell</option>
+                      <option value="alert-ping">Alert Ping</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 flex flex-wrap justify-start lg:justify-end gap-2">
                 <button
+                  type="button"
+                  onClick={() => {
+                    playAlertChime(true, form.alert_tone);
+                    notify("Chime Preview", `Playing "${form.alert_tone}" tone.`, "info");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] px-3.5 py-2 text-xs font-bold text-[#6E142C]"
+                >
+                  <Volume2 className="h-4 w-4 text-[#8B1E3F]" />
+                  Preview Tone
+                </button>
+                <button
+                  type="button"
                   onClick={enablePushNotifications}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-white border border-[#FDE2E7] hover:bg-[#FFF1F3] py-2.5 text-xs font-bold text-[#6E142C]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] px-3.5 py-2 text-xs font-bold text-[#6E142C]"
                 >
                   <BellRing className="h-4 w-4 text-[#8B1E3F]" />
-                  {pushPermission === "granted"
-                    ? "Push Permission Granted (Re-sync Device)"
-                    : "Subscribe This Device for Web Push"}
+                  {pushPermission === "granted" ? "Sync Push" : "Enable Push"}
                 </button>
-
                 <button
+                  type="button"
                   onClick={handleTestPush}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white py-2.5 text-xs font-bold shadow"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#8B1E3F] text-[#8B1E3F] hover:bg-white px-3.5 py-2 text-xs font-bold"
                 >
-                  <BellRing className="h-4 w-4" />
-                  Send Test Push Notification
-                </button>
-
-                <button
-                  onClick={() => {
-                    playAlertChime(true);
-                    notify("Alert Chime Tested", "Audio tone synthesized via Web Audio API.", "info");
-                  }}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#8B1E3F] text-[#8B1E3F] hover:bg-white py-2.5 text-xs font-bold"
-                >
-                  <Volume2 className="h-4 w-4" />
-                  Play Alert Chime Tone
+                  Test Push
                 </button>
               </div>
             </div>
-          </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 disabled:opacity-60 text-white px-6 py-3 text-sm font-extrabold shadow-lg shadow-[#8B1E3F]/20"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? "Saving Live Settings..." : "Save & Apply Settings Live"}
+              </button>
+            </div>
+          </form>
 
           {/* Integration Status Cards */}
           <div>

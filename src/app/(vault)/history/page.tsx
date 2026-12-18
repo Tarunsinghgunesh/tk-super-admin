@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Download, History, Search } from "lucide-react";
+import { Download, FileSpreadsheet, History, Printer, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 
 export default function AuditHistoryPage() {
-  const { data, loading } = useVault();
+  const { data, loading, refreshData, notify } = useVault();
   const [query, setQuery] = useState("");
   const [actionFilter, setActionFilter] = useState("ALL");
 
@@ -55,10 +56,51 @@ export default function AuditHistoryPage() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleExport(format: "xlsx" | "pdf") {
+    if (!data) return;
+    const rows = filtered.map((l) => [
+      new Date(l.created_at).toLocaleString("en-IN"),
+      l.actor,
+      l.action,
+      l.target,
+      l.old_value || "—",
+      l.new_value || "—",
+      l.ip_address || "—",
+    ]);
+
+    const sheet = {
+      name: "Audit History",
+      headers: ["Timestamp", "Actor", "Action", "Target", "Old Value", "New Value", "IP"],
+      rows,
+    };
+
+    const scopeLabel = `Audit Logs (${actionFilter})`;
+    if (format === "xlsx") {
+      await exportExcelWorkbook({
+        filename: "TK-Vault-Audit-History",
+        reportTitle: `Immutable Audit History — ${scopeLabel}`,
+        settings: data.settings,
+        sheets: [sheet],
+        audit: { vertical: "Audit History", scope: scopeLabel, rowCount: rows.length },
+      });
+      notify("Excel Exported", `Exported ${rows.length} audit entries.`);
+    } else {
+      await exportBrandedPdfReport({
+        title: "Immutable Audit History Report",
+        subtitle: scopeLabel,
+        settings: data.settings,
+        summaryChips: [{ label: "Total Events", value: String(rows.length) }],
+        sections: [sheet],
+        audit: { vertical: "Audit History", scope: scopeLabel, rowCount: rows.length },
+      });
+    }
+    await refreshData();
+  }
+
   return (
     <AppShell
       title="Immutable Audit History"
-      subtitle="Every commission change, kill-switch toggle, invoice, agreement, task update & login attempt"
+      subtitle="Every commission change, kill-switch toggle, setting update, export & login attempt"
     >
       {loading || !data ? (
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
@@ -87,13 +129,29 @@ export default function AuditHistoryPage() {
                 ))}
               </select>
             </div>
-            <button
-              onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-4 py-2 text-xs font-bold"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => handleExport("xlsx")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export Excel
+              </button>
+              <button
+                onClick={() => handleExport("pdf")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export PDF
+              </button>
+              <button
+                onClick={exportCsv}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-4 py-2 text-xs font-bold"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
+            </div>
           </div>
 
           <div className="glass-card rounded-2xl overflow-hidden">

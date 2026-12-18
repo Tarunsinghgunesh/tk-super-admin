@@ -1,7 +1,12 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { isSoundMuted, playAlertChime, setSoundMuted } from "@/lib/audioChime";
+import {
+  isSoundMuted,
+  playAlertChime,
+  setSavedAlertTone,
+  setSoundMuted,
+} from "@/lib/audioChime";
 import { VaultDatabase } from "@/types/vault";
 
 export interface VaultIntegrations {
@@ -91,10 +96,22 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       const unread = json.inbox_messages.filter((m) => !m.is_read).length;
       const ledgerLen = json.tapserve_ledger.length;
 
+      if (json.settings) {
+        setSavedAlertTone(json.settings.alert_tone || "soft-chime");
+      }
+
       if (prevUnreadRef.current !== null && unread > prevUnreadRef.current) {
-        notify("New Inbox Alert", "A new client message arrived in Unified Inbox.", "info", true);
+        if (json.settings?.alert_chime_enabled !== false) {
+          notify("New Inbox Alert", "A new client message arrived in Unified Inbox.", "info", true);
+        } else {
+          notify("New Inbox Alert", "A new client message arrived in Unified Inbox.", "info", false);
+        }
       } else if (prevLedgerLenRef.current !== null && ledgerLen > prevLedgerLenRef.current) {
-        notify("New TapServe Order", "Commission ledger updated.", "info", true);
+        if (json.settings?.alert_chime_enabled !== false) {
+          notify("New TapServe Order", "Commission ledger updated.", "info", true);
+        } else {
+          notify("New TapServe Order", "Commission ledger updated.", "info", false);
+        }
       }
       prevUnreadRef.current = unread;
       prevLedgerLenRef.current = ledgerLen;

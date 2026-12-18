@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { Agreement, Invoice, VerticalType } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -37,7 +38,7 @@ function BillingStudioInner() {
     gst_rate: 18,
     payment_status: "unpaid" as Invoice["payment_status"],
     due_date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-    notes: "Payable via UPI to tkwebsolutions@okaxis or bank transfer.",
+    notes: "Payable via UPI to tarun.8240@ptyes or bank transfer.",
   });
 
   const [agrForm, setAgrForm] = useState({
@@ -171,6 +172,87 @@ function BillingStudioInner() {
     }
   }
 
+  async function handleBillingSummaryExport(format: "xlsx" | "pdf") {
+    if (!data) return;
+    const invRows = data.invoices.map((i) => [
+      i.invoice_number,
+      i.vertical.toUpperCase(),
+      i.business_name,
+      i.client_name,
+      i.subtotal,
+      i.gst_amount,
+      i.total_amount,
+      i.payment_status.toUpperCase(),
+      i.due_date,
+    ]);
+    const agrRows = data.agreements.map((a) => [
+      a.agreement_number,
+      a.vertical.toUpperCase(),
+      a.business_name,
+      a.title,
+      a.contract_value,
+      a.status.toUpperCase(),
+      a.effective_date,
+    ]);
+
+    const invSheet = {
+      name: "Invoices Summary",
+      headers: [
+        "Invoice #",
+        "Vertical",
+        "Business",
+        "Client",
+        "Subtotal",
+        "GST",
+        "Total (INR)",
+        "Status",
+        "Due Date",
+      ],
+      rows: invRows,
+    };
+    const agrSheet = {
+      name: "Agreements Summary",
+      headers: [
+        "Agreement #",
+        "Vertical",
+        "Business",
+        "Title",
+        "Contract Value",
+        "Status",
+        "Effective Date",
+      ],
+      rows: agrRows,
+    };
+
+    if (format === "xlsx") {
+      await exportExcelWorkbook({
+        filename: "TK-Billing-Agreements-Summary",
+        reportTitle: "Invoices & Service Agreements Register",
+        settings: data.settings,
+        sheets: [invSheet, agrSheet],
+        audit: {
+          vertical: "Billing",
+          scope: "All Invoices & Agreements",
+          rowCount: invRows.length + agrRows.length,
+        },
+      });
+      notify("Excel Exported", "Complete billing summary (.xlsx) downloaded.");
+    } else {
+      await exportBrandedPdfReport({
+        title: "Billing & Agreements Summary",
+        subtitle: `${data.invoices.length} Invoices • ${data.agreements.length} Agreements`,
+        settings: data.settings,
+        sections: [invSheet, agrSheet],
+        audit: {
+          vertical: "Billing",
+          scope: "All Invoices & Agreements",
+          rowCount: invRows.length + agrRows.length,
+        },
+      });
+    }
+    await refreshData();
+  }
+
   return (
     <AppShell
       title="Official Billing & Agreements Studio"
@@ -207,9 +289,30 @@ function BillingStudioInner() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={() => setInvoiceModalOpen(true)}
+                onClick={() => handleBillingSummaryExport("xlsx")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export Excel
+              </button>
+              <button
+                onClick={() => handleBillingSummaryExport("pdf")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export PDF
+              </button>
+              <button
+                onClick={() => {
+                  setInvForm((f) => ({
+                    ...f,
+                    gst_rate: data.settings.default_gst_rate,
+                    notes: `Payable via UPI to ${data.settings.default_upi_vpa} or bank transfer.`,
+                  }));
+                  setInvoiceModalOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
               >
                 <Plus className="h-4 w-4" />
@@ -324,12 +427,15 @@ function BillingStudioInner() {
                   {/* Maroon + Pink Official Header */}
                   <div className="bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white p-7 flex flex-wrap justify-between gap-4">
                     <div>
-                      <p className="text-xl font-extrabold tracking-tight">TK Web Solutions</p>
+                      <p className="text-xl font-extrabold tracking-tight">
+                        {data.settings.company_name}
+                      </p>
                       <p className="text-xs text-[#FDE2E7] mt-1">
                         {data.settings.company_address}
                       </p>
                       <p className="text-xs text-[#FDE2E7]">
-                        {data.settings.company_website} • {data.settings.company_phone}
+                        {data.settings.company_website} • {data.settings.company_phone} •{" "}
+                        {data.settings.company_email}
                       </p>
                     </div>
                     <div className="text-right">
@@ -437,12 +543,17 @@ function BillingStudioInner() {
                     <div className="pt-6 border-t border-[#FDE2E7] flex flex-wrap items-end justify-between gap-4">
                       <div className="text-[11px] text-[#6B5A60]">
                         <p className="font-bold text-[#6E142C]">
-                          TK Web Solutions • Sole Proprietorship (Udyam Registered)
+                          {data.settings.company_name} • {data.settings.gst_udyam_note}
                         </p>
-                        <p>Brij Nagar, Bharatpur, Rajasthan - 321001 • UPI: {data.settings.default_upi_vpa}</p>
+                        <p>
+                          {data.settings.company_address} • UPI: {data.settings.default_upi_vpa}
+                        </p>
+                        <p className="text-[10px] mt-0.5">{data.settings.document_footer_text}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-extrabold italic text-[#8B1E3F]">Tarun Singh</p>
+                        <p className="text-sm font-extrabold italic text-[#8B1E3F]">
+                          {data.settings.founder_name}
+                        </p>
                         <p className="text-[10px] font-bold uppercase tracking-wider text-[#6B5A60] border-t border-[#FDE2E7] pt-1">
                           Authorized Signatory • Founder
                         </p>
@@ -456,12 +567,15 @@ function BillingStudioInner() {
                 <div className="print-only-area bg-white rounded-3xl border-2 border-[#FDE2E7] shadow-xl overflow-hidden">
                   <div className="bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white p-7 flex flex-wrap justify-between gap-4">
                     <div>
-                      <p className="text-xl font-extrabold tracking-tight">TK Web Solutions</p>
+                      <p className="text-xl font-extrabold tracking-tight">
+                        {data.settings.company_name}
+                      </p>
                       <p className="text-xs text-[#FDE2E7] mt-1">
                         {data.settings.company_address}
                       </p>
                       <p className="text-xs text-[#FDE2E7]">
-                        {data.settings.company_website} • {data.settings.company_phone}
+                        {data.settings.company_website} • {data.settings.company_phone} •{" "}
+                        {data.settings.company_email}
                       </p>
                     </div>
                     <div className="text-right">
@@ -527,9 +641,11 @@ function BillingStudioInner() {
 
                     <div className="pt-8 border-t border-[#FDE2E7] flex flex-wrap items-end justify-between gap-4">
                       <div>
-                        <p className="text-sm font-extrabold italic text-[#8B1E3F]">Tarun Singh</p>
+                        <p className="text-sm font-extrabold italic text-[#8B1E3F]">
+                          {data.settings.founder_name}
+                        </p>
                         <p className="text-[10px] font-bold uppercase text-[#6B5A60] border-t border-[#FDE2E7] pt-1">
-                          For TK Web Solutions (Sole Proprietorship)
+                          For {data.settings.company_name} ({data.settings.gst_udyam_note})
                         </p>
                       </div>
                       <div className="text-right">

@@ -31,8 +31,15 @@ export async function POST(req: Request) {
 
   const created = await mutateLocalOrSupabase(
     async (sb) => {
+      const [{ data: settingsRow }, { count }] = await Promise.all([
+        sb.from("app_settings").select("agreement_prefix").eq("id", "default").maybeSingle(),
+        sb.from("agreements").select("*", { count: "exact", head: true }),
+      ]);
+      const prefix = settingsRow?.agreement_prefix || "TK-AGR-2026-";
+      const seq = (count ?? 100) + 101;
       const insertPayload = {
         id: crypto.randomUUID(),
+        agreement_number: `${prefix}${String(seq).padStart(3, "0")}`,
         vertical: d.vertical,
         client_name: sanitizeText(d.client_name, 120),
         business_name: sanitizeText(d.business_name, 160),
@@ -59,7 +66,8 @@ export async function POST(req: Request) {
     },
     (db) => {
       db.counters.agreement_seq += 1;
-      const num = `TK-AGR-2026-${String(db.counters.agreement_seq).padStart(3, "0")}`;
+      const prefix = db.settings.agreement_prefix || "TK-AGR-2026-";
+      const num = `${prefix}${String(db.counters.agreement_seq).padStart(3, "0")}`;
       const row: Agreement = {
         id: crypto.randomUUID(),
         agreement_number: num,

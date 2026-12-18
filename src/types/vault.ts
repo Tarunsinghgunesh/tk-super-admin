@@ -3,16 +3,29 @@ export type VerticalType = "tapserve" | "webcraft" | "brandboost";
 export type PropertyStatus = "active" | "suspended" | "trial";
 export type PaymentMode = "upi" | "cash";
 export type LedgerStatus = "unpaid" | "settled";
+export type AlertTone = "soft-chime" | "crisp-bell" | "alert-ping";
+export type QrSourceType = "room" | "table";
+export type DeviceType = "mobile" | "tablet" | "desktop";
 
 export interface AppSettings {
   id: string;
   global_commission_rate: number;
+  default_suspension_message: string;
   default_upi_vpa: string;
+  invoice_prefix: string;
+  agreement_prefix: string;
+  default_gst_rate: number;
   founder_name: string;
   company_name: string;
   company_address: string;
   company_phone: string;
+  company_email: string;
   company_website: string;
+  gst_udyam_note: string;
+  document_footer_text: string;
+  alert_chime_enabled: boolean;
+  alert_tone: AlertTone;
+  push_notifications_enabled: boolean;
   updated_at: string;
 }
 
@@ -28,6 +41,9 @@ export interface Property {
   upi_id: string | null;
   contact_phone: string | null;
   contact_email: string | null;
+  base_url: string;
+  room_range: string;
+  table_range: string;
   created_at: string;
 }
 
@@ -41,6 +57,16 @@ export interface TapServeLedgerEntry {
   payment_mode: PaymentMode;
   status: LedgerStatus;
   created_at: string;
+}
+
+export interface QrScanEvent {
+  id: string;
+  property_id: string;
+  source_type: QrSourceType;
+  source_code: string;
+  user_agent: string | null;
+  device_type: DeviceType;
+  scanned_at: string;
 }
 
 export interface WebCraftClient {
@@ -188,6 +214,7 @@ export interface VaultDatabase {
   settings: AppSettings;
   properties: Property[];
   tapserve_ledger: TapServeLedgerEntry[];
+  qr_scans: QrScanEvent[];
   webcraft_clients: WebCraftClient[];
   brandboost_clients: BrandBoostClient[];
   invoices: Invoice[];

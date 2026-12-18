@@ -5,7 +5,7 @@ import { checkSlidingWindowRateLimit, getClientIp } from "@/lib/rateLimit";
 import { sanitizeText } from "@/lib/sanitize";
 
 /**
- * Public read-only property kill-switch check endpoint for TapServe hotel/cafe client apps.
+ * Public read-only property kill-switch & live config endpoint for TapServe hotel/cafe client apps.
  * Requires matching propertyId (property_code) and syncCode. Never returns sensitive owner data.
  */
 export async function GET(req: Request) {
@@ -39,11 +39,9 @@ export async function GET(req: Request) {
   }
 
   const orderingEnabled = prop.status !== "suspended";
-  const notice = orderingEnabled
-    ? null
-    : prop.suspension_reason
-      ? `Ordering temporarily paused: ${prop.suspension_reason}. Please contact TK Web Solutions support.`
-      : "Ordering temporarily paused for maintenance or pending settlement. Please contact TK Web Solutions.";
+  const suspensionMessage =
+    prop.suspension_reason?.trim() || db.settings.default_suspension_message;
+  const notice = orderingEnabled ? null : suspensionMessage;
 
   return NextResponse.json(
     {
@@ -52,6 +50,8 @@ export async function GET(req: Request) {
       status: prop.status,
       ordering_enabled: orderingEnabled,
       commission_rate: prop.commission_rate,
+      default_commission_rate: db.settings.global_commission_rate,
+      suspension_message: suspensionMessage,
       notice,
       checked_at: new Date().toISOString(),
     },

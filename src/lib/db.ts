@@ -12,6 +12,7 @@ import {
   Invoice,
   Property,
   PushSubscriptionRecord,
+  QrScanEvent,
   QuickLink,
   TapServeLedgerEntry,
   TeamTask,
@@ -21,6 +22,14 @@ import {
 
 const LOCAL_DB_DIR = path.join(process.cwd(), ".data");
 const LOCAL_DB_PATH = path.join(LOCAL_DB_DIR, "tk-vault-db.json");
+
+const globalVaultMemory = globalThis as unknown as {
+  __tkMemoryVaultDb?: VaultDatabase;
+};
+
+function isReadOnlyRuntime(): boolean {
+  return Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+}
 
 let supabaseAdminClient: SupabaseClient | null = null;
 
@@ -42,28 +51,78 @@ export function getSupabaseAdmin(): SupabaseClient | null {
   return supabaseAdminClient;
 }
 
+function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
+  const seed = createInitialSeed();
+  const mergedSettings: AppSettings = {
+    ...seed.settings,
+    ...(rawDb.settings || {}),
+  };
+  const normalizedProperties: Property[] = (rawDb.properties ?? seed.properties).map((p) => ({
+    ...p,
+    base_url: p.base_url || "https://tapserve.tkwebsolutions.in",
+    room_range: p.room_range || "101-110",
+    table_range: p.table_range || "T01-T06",
+  }));
+
+  return {
+    settings: mergedSettings,
+    properties: normalizedProperties,
+    tapserve_ledger: rawDb.tapserve_ledger ?? seed.tapserve_ledger,
+    qr_scans: rawDb.qr_scans ?? seed.qr_scans,
+    webcraft_clients: rawDb.webcraft_clients ?? seed.webcraft_clients,
+    brandboost_clients: rawDb.brandboost_clients ?? seed.brandboost_clients,
+    invoices: rawDb.invoices ?? seed.invoices,
+    agreements: rawDb.agreements ?? seed.agreements,
+    inbox_messages: rawDb.inbox_messages ?? seed.inbox_messages,
+    team_tasks: rawDb.team_tasks ?? seed.team_tasks,
+    quick_links: rawDb.quick_links ?? seed.quick_links,
+    push_subscriptions: rawDb.push_subscriptions ?? seed.push_subscriptions,
+    audit_logs: rawDb.audit_logs ?? seed.audit_logs,
+    counters: {
+      ...seed.counters,
+      ...(rawDb.counters || {}),
+    },
+  };
+}
+
 function readLocalDb(): VaultDatabase {
-  fs.mkdirSync(LOCAL_DB_DIR, { recursive: true });
-  if (!fs.existsSync(LOCAL_DB_PATH)) {
-    const seed = createInitialSeed();
-    fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(seed, null, 2), "utf8");
-    return seed;
+  if (isReadOnlyRuntime()) {
+    if (!globalVaultMemory.__tkMemoryVaultDb) {
+      globalVaultMemory.__tkMemoryVaultDb = createInitialSeed();
+    }
+    return globalVaultMemory.__tkMemoryVaultDb;
   }
+
   try {
+    fs.mkdirSync(LOCAL_DB_DIR, { recursive: true });
+    if (!fs.existsSync(LOCAL_DB_PATH)) {
+      const seed = createInitialSeed();
+      fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(seed, null, 2), "utf8");
+      return seed;
+    }
     const raw = fs.readFileSync(LOCAL_DB_PATH, "utf8");
-    return JSON.parse(raw) as VaultDatabase;
+    return normalizeVaultDatabase(JSON.parse(raw) as Partial<VaultDatabase>);
   } catch {
-    const seed = createInitialSeed();
-    fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(seed, null, 2), "utf8");
-    return seed;
+    if (!globalVaultMemory.__tkMemoryVaultDb) {
+      globalVaultMemory.__tkMemoryVaultDb = createInitialSeed();
+    }
+    return globalVaultMemory.__tkMemoryVaultDb;
   }
 }
 
 function writeLocalDb(db: VaultDatabase): void {
-  fs.mkdirSync(LOCAL_DB_DIR, { recursive: true });
-  const tempPath = `${LOCAL_DB_PATH}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), "utf8");
-  fs.renameSync(tempPath, LOCAL_DB_PATH);
+  globalVaultMemory.__tkMemoryVaultDb = db;
+  if (isReadOnlyRuntime()) {
+    return;
+  }
+  try {
+    fs.mkdirSync(LOCAL_DB_DIR, { recursive: true });
+    const tempPath = `${LOCAL_DB_PATH}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), "utf8");
+    fs.renameSync(tempPath, LOCAL_DB_PATH);
+  } catch (err) {
+    console.error("[LOCAL_DB_WRITE_SKIPPED]", err);
+  }
 }
 
 export async function loadVaultSnapshot(): Promise<VaultDatabase> {
@@ -76,6 +135,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     settingsRes,
     propsRes,
     ledgerRes,
+    scansRes,
     webRes,
     brandRes,
     invRes,
@@ -89,6 +149,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     sb.from("app_settings").select("*").eq("id", "default").maybeSingle(),
     sb.from("properties").select("*").order("created_at", { ascending: false }),
     sb.from("tapserve_ledger").select("*").order("created_at", { ascending: false }),
+    sb.from("qr_scans").select("*").order("scanned_at", { ascending: false }).limit(1000),
     sb.from("webcraft_clients").select("*").order("created_at", { ascending: false }),
     sb.from("brandboost_clients").select("*").order("created_at", { ascending: false }),
     sb.from("invoices").select("*").order("created_at", { ascending: false }),
@@ -101,10 +162,11 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
   ]);
 
   const fallback = createInitialSeed();
-  return {
+  return normalizeVaultDatabase({
     settings: (settingsRes.data as AppSettings) || fallback.settings,
     properties: (propsRes.data as Property[]) || [],
     tapserve_ledger: (ledgerRes.data as TapServeLedgerEntry[]) || [],
+    qr_scans: (scansRes.data as QrScanEvent[]) || [],
     webcraft_clients: (webRes.data as WebCraftClient[]) || [],
     brandboost_clients: (brandRes.data as BrandBoostClient[]) || [],
     invoices: (invRes.data as Invoice[]) || [],
@@ -119,7 +181,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
       agreement_seq: (agrRes.data?.length || 0) + 100,
       property_seq: (propsRes.data?.length || 0) + 100,
     },
-  };
+  });
 }
 
 export async function recordAuditLog(entry: {
@@ -143,16 +205,27 @@ export async function recordAuditLog(entry: {
 
   const sb = getSupabaseAdmin();
   if (sb) {
-    const { data, error } = await sb.from("audit_logs").insert(log).select().single();
-    if (!error && data) return data as AuditLog;
+    try {
+      const { data, error } = await sb.from("audit_logs").insert(log).select().single();
+      if (!error && data) return data as AuditLog;
+      if (error) {
+        console.error("[AUDIT_LOG_SUPABASE_ERROR]", error.message);
+      }
+    } catch (err) {
+      console.error("[AUDIT_LOG_SUPABASE_EXCEPTION]", err);
+    }
   }
 
-  const db = readLocalDb();
-  db.audit_logs.unshift(log);
-  if (db.audit_logs.length > 500) {
-    db.audit_logs = db.audit_logs.slice(0, 500);
+  try {
+    const db = readLocalDb();
+    db.audit_logs.unshift(log);
+    if (db.audit_logs.length > 500) {
+      db.audit_logs = db.audit_logs.slice(0, 500);
+    }
+    writeLocalDb(db);
+  } catch (err) {
+    console.error("[AUDIT_LOG_FALLBACK_ERROR]", err);
   }
-  writeLocalDb(db);
   return log;
 }
 

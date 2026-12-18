@@ -15,6 +15,9 @@ export const createPropertySchema = z.object({
   upi_id: z.string().max(120).optional().nullable(),
   contact_phone: z.string().max(30).optional().nullable(),
   contact_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  base_url: z.string().url().max(300).optional(),
+  room_range: z.string().max(80).optional(),
+  table_range: z.string().max(80).optional(),
 });
 
 export const updatePropertySchema = z.object({
@@ -25,6 +28,9 @@ export const updatePropertySchema = z.object({
   upi_id: z.string().max(120).optional().nullable(),
   contact_phone: z.string().max(30).optional().nullable(),
   contact_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  base_url: z.string().url().max(300).optional(),
+  room_range: z.string().max(80).optional(),
+  table_range: z.string().max(80).optional(),
 });
 
 export const globalCommissionSchema = z.object({
@@ -49,6 +55,28 @@ export const ledgerActionSchema = z.discriminatedUnion("action", [
     property_id: z.string().min(1),
   }),
 ]);
+
+export const publicQrScanSchema = z.object({
+  propertyId: z.string().min(2).max(60),
+  syncCode: z.string().min(4).max(60),
+  source_type: z.enum(["room", "table"]),
+  source_code: z.string().min(1).max(32),
+  device_type: z.enum(["mobile", "tablet", "desktop"]).optional(),
+});
+
+export const adminTestQrScanSchema = z.object({
+  property_id: z.string().min(1),
+  source_type: z.enum(["room", "table"]).default("room"),
+  source_code: z.string().min(1).max(32).default("101"),
+  device_type: z.enum(["mobile", "tablet", "desktop"]).default("mobile"),
+});
+
+export const reportExportAuditSchema = z.object({
+  vertical: z.string().min(2).max(60),
+  format: z.enum(["xlsx", "pdf", "png"]),
+  scope: z.string().min(2).max(160),
+  row_count: z.coerce.number().int().min(0).max(100000).default(0),
+});
 
 export const createWebCraftSchema = z.object({
   client_name: z.string().min(2).max(120),
@@ -203,9 +231,22 @@ export const quickLinkActionSchema = z.discriminatedUnion("action", [
 
 export const updateSettingsSchema = z.object({
   global_commission_rate: z.coerce.number().min(0).max(50).optional(),
+  default_suspension_message: z.string().min(5).max(400).optional(),
   default_upi_vpa: z.string().min(3).max(120).optional(),
+  invoice_prefix: z.string().min(2).max(40).optional(),
+  agreement_prefix: z.string().min(2).max(40).optional(),
+  default_gst_rate: z.coerce.number().min(0).max(28).optional(),
+  founder_name: z.string().min(2).max(120).optional(),
+  company_name: z.string().min(2).max(160).optional(),
   company_address: z.string().min(5).max(240).optional(),
   company_phone: z.string().min(6).max(30).optional(),
+  company_email: z.string().email().max(150).optional(),
+  company_website: z.string().min(3).max(160).optional(),
+  gst_udyam_note: z.string().max(240).optional(),
+  document_footer_text: z.string().max(240).optional(),
+  alert_chime_enabled: z.boolean().optional(),
+  alert_tone: z.enum(["soft-chime", "crisp-bell", "alert-ping"]).optional(),
+  push_notifications_enabled: z.boolean().optional(),
 });
 
 export const pushSubscribeSchema = z.object({

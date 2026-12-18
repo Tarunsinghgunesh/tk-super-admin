@@ -16,6 +16,16 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
+  async function parseResponsePayload(res: Response): Promise<{ error?: string; message?: string }> {
+    const raw = await res.text();
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw) as { error?: string; message?: string };
+    } catch {
+      return { error: raw.slice(0, 300) };
+    }
+  }
+
   async function handleRequestOtp() {
     setError(null);
     setInfo(null);
@@ -30,15 +40,15 @@ export default function LoginPage() {
           website_hp: honeypot,
         }),
       });
-      const json = await res.json();
+      const json = await parseResponsePayload(res);
       if (!res.ok) {
-        setError(json.error || "Could not send OTP.");
+        setError(json.error || `Request failed (HTTP ${res.status}).`);
       } else {
         setOtpSent(true);
         setInfo(json.message || "OTP sent to whitelisted founder email.");
       }
-    } catch {
-      setError("Network error requesting OTP.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reach login API.");
     } finally {
       setLoading(false);
     }
@@ -60,15 +70,15 @@ export default function LoginPage() {
           website_hp: honeypot,
         }),
       });
-      const json = await res.json();
+      const json = await parseResponsePayload(res);
       if (!res.ok) {
-        setError(json.error || "Authentication failed.");
+        setError(json.error || `Authentication failed (HTTP ${res.status}).`);
       } else {
         router.push("/");
         router.refresh();
       }
-    } catch {
-      setError("Network error signing in.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reach login API.");
     } finally {
       setLoading(false);
     }

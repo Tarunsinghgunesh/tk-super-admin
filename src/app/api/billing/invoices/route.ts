@@ -46,8 +46,15 @@ export async function POST(req: Request) {
 
   const created = await mutateLocalOrSupabase(
     async (sb) => {
+      const [{ data: settingsRow }, { count }] = await Promise.all([
+        sb.from("app_settings").select("invoice_prefix").eq("id", "default").maybeSingle(),
+        sb.from("invoices").select("*", { count: "exact", head: true }),
+      ]);
+      const prefix = settingsRow?.invoice_prefix || "TK-INV-2026-";
+      const seq = (count ?? 100) + 101;
       const insertPayload = {
         id: crypto.randomUUID(),
+        invoice_number: `${prefix}${String(seq).padStart(3, "0")}`,
         vertical: d.vertical,
         client_name: sanitizeText(d.client_name, 120),
         business_name: sanitizeText(d.business_name, 160),
@@ -70,7 +77,8 @@ export async function POST(req: Request) {
     },
     (db) => {
       db.counters.invoice_seq += 1;
-      const num = `TK-INV-2026-${String(db.counters.invoice_seq).padStart(3, "0")}`;
+      const prefix = db.settings.invoice_prefix || "TK-INV-2026-";
+      const num = `${prefix}${String(db.counters.invoice_seq).padStart(3, "0")}`;
       const row: Invoice = {
         id: crypto.randomUUID(),
         invoice_number: num,

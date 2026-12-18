@@ -34,7 +34,7 @@ function uint8ArrayToBase64Url(bytes: Uint8Array): string {
 }
 
 export function getSessionSecret(): string {
-  const secret = process.env.SESSION_SIGNING_SECRET;
+  const secret = process.env.SESSION_SIGNING_SECRET?.trim();
   if (secret && secret.length >= 32) {
     return secret;
   }

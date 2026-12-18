@@ -190,7 +190,8 @@ export default function OverviewDashboardPage() {
                 {formatINR(metrics.tapservePending)}
               </p>
               <p className="mt-1 text-[11px] text-[#6B5A60]">
-                {data.tapserve_ledger.filter((l) => l.status === "unpaid").length} unpaid orders
+                {data.tapserve_ledger.filter((l) => l.status === "unpaid").length} unpaid orders •{" "}
+                {(data.qr_scans || []).length} QR scans
               </p>
             </Link>
 

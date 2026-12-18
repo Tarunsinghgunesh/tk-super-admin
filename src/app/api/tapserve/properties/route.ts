@@ -4,7 +4,7 @@ import { requireFounderSession } from "@/lib/auth";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
-import { sanitizeEmail, sanitizeOptionalText, sanitizeText } from "@/lib/sanitize";
+import { sanitizeEmail, sanitizeOptionalText, sanitizeText, sanitizeUrl } from "@/lib/sanitize";
 import { createPropertySchema, updatePropertySchema } from "@/lib/validation";
 import { Property } from "@/types/vault";
 
@@ -15,6 +15,7 @@ export async function GET() {
   return NextResponse.json({
     properties: db.properties,
     ledger: db.tapserve_ledger,
+    qr_scans: db.qr_scans,
     global_commission_rate: db.settings.global_commission_rate,
   });
 }
@@ -64,6 +65,9 @@ export async function POST(req: Request) {
         upi_id: sanitizeOptionalText(input.upi_id, 120),
         contact_phone: sanitizeOptionalText(input.contact_phone, 30),
         contact_email: input.contact_email ? sanitizeEmail(input.contact_email) : null,
+        base_url: input.base_url ? sanitizeUrl(input.base_url) : "https://tapserve.tkwebsolutions.in",
+        room_range: sanitizeText(input.room_range || "101-110", 80),
+        table_range: sanitizeText(input.table_range || "T01-T06", 80),
         created_at: new Date().toISOString(),
       };
       const { data, error } = await sb.from("properties").insert(row).select().single();
@@ -85,6 +89,9 @@ export async function POST(req: Request) {
         upi_id: sanitizeOptionalText(input.upi_id, 120),
         contact_phone: sanitizeOptionalText(input.contact_phone, 30),
         contact_email: input.contact_email ? sanitizeEmail(input.contact_email) : null,
+        base_url: input.base_url ? sanitizeUrl(input.base_url) : "https://tapserve.tkwebsolutions.in",
+        room_range: sanitizeText(input.room_range || "101-110", 80),
+        table_range: sanitizeText(input.table_range || "T01-T06", 80),
         created_at: new Date().toISOString(),
       };
       db.properties.unshift(row);
@@ -160,6 +167,9 @@ export async function PATCH(req: Request) {
         patch.contact_phone = sanitizeOptionalText(input.contact_phone, 30);
       if (input.contact_email !== undefined)
         patch.contact_email = input.contact_email ? sanitizeEmail(input.contact_email) : null;
+      if (input.base_url !== undefined) patch.base_url = sanitizeUrl(input.base_url);
+      if (input.room_range !== undefined) patch.room_range = sanitizeText(input.room_range, 80);
+      if (input.table_range !== undefined) patch.table_range = sanitizeText(input.table_range, 80);
 
       const { data: updated, error: updErr } = await sb
         .from("properties")
@@ -193,6 +203,9 @@ export async function PATCH(req: Request) {
         next.contact_phone = sanitizeOptionalText(input.contact_phone, 30);
       if (input.contact_email !== undefined)
         next.contact_email = input.contact_email ? sanitizeEmail(input.contact_email) : null;
+      if (input.base_url !== undefined) next.base_url = sanitizeUrl(input.base_url);
+      if (input.room_range !== undefined) next.room_range = sanitizeText(input.room_range, 80);
+      if (input.table_range !== undefined) next.table_range = sanitizeText(input.table_range, 80);
 
       db.properties[idx] = next;
       return { before, after: next };

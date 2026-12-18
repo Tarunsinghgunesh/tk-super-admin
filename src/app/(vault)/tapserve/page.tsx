@@ -1,20 +1,36 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   Building2,
   Check,
   CheckCircle2,
   Copy,
+  FileSpreadsheet,
   Percent,
   Plus,
   Power,
+  Printer,
+  QrCode,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Wallet,
 } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { AppShell } from "@/components/AppShell";
+import { TapServeQrModal } from "@/components/TapServeQrModal";
 import { useVault } from "@/components/VaultProvider";
+import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { Property } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -22,16 +38,24 @@ const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 export default function TapServePage() {
   const { data, loading, refreshData, notify } = useVault();
 
+  const [chartsReady, setChartsReady] = useState(false);
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [qrModalProperty, setQrModalProperty] = useState<Property | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<Property | null>(null);
-  const [suspendReason, setSuspendReason] = useState("Weekly settlement overdue");
+  const [suspendReason, setSuspendReason] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [statusCheckResult, setStatusCheckResult] = useState<string | null>(null);
 
   const [globalRate, setGlobalRate] = useState<string>("");
   const [applyToExisting, setApplyToExisting] = useState(false);
   const [rateEdits, setRateEdits] = useState<Record<string, string>>({});
+
+  // QR Analytics filters
+  const [scanPropFilter, setScanPropFilter] = useState<string>("all");
+  const [scanRange, setScanRange] = useState<"today" | "7d" | "30d">("7d");
+  const [testScanType, setTestScanType] = useState<"room" | "table">("room");
+  const [testScanCode, setTestScanCode] = useState("101");
 
   const [onboardForm, setOnboardForm] = useState({
     name: "",
@@ -41,6 +65,9 @@ export default function TapServePage() {
     upi_id: "",
     contact_phone: "",
     contact_email: "",
+    base_url: "https://tapserve.tkwebsolutions.in",
+    room_range: "101-110",
+    table_range: "T01-T06",
   });
 
   const [orderForm, setOrderForm] = useState({
@@ -51,6 +78,10 @@ export default function TapServePage() {
   });
 
   const [ledgerFilter, setLedgerFilter] = useState<"all" | "unpaid" | "settled">("all");
+
+  useEffect(() => {
+    setChartsReady(true);
+  }, []);
 
   const ledgerSummary = useMemo(() => {
     if (!data) return { upiUnpaid: 0, cashUnpaid: 0, totalUnpaid: 0, totalSettled: 0 };
@@ -67,6 +98,71 @@ export default function TapServePage() {
       totalSettled: settled.reduce((s, l) => s + Number(l.commission_amount), 0),
     };
   }, [data]);
+
+  const qrAnalytics = useMemo(() => {
+    if (!data) return null;
+    const now = new Date();
+    const todayPrefix = now.toISOString().slice(0, 10);
+    const cutoffDays = scanRange === "today" ? 1 : scanRange === "7d" ? 7 : 30;
+    const cutoffMs = now.getTime() - cutoffDays * 86400000;
+
+    const scansInScope = (data.qr_scans || []).filter((s) => {
+      if (scanPropFilter !== "all" && s.property_id !== scanPropFilter) return false;
+      if (scanRange === "today") return s.scanned_at.slice(0, 10) === todayPrefix;
+      return new Date(s.scanned_at).getTime() >= cutoffMs;
+    });
+
+    const todayScans = (data.qr_scans || []).filter((s) => {
+      if (scanPropFilter !== "all" && s.property_id !== scanPropFilter) return false;
+      return s.scanned_at.slice(0, 10) === todayPrefix;
+    }).length;
+
+    const ordersInScope = data.tapserve_ledger.filter((l) => {
+      if (scanPropFilter !== "all" && l.property_id !== scanPropFilter) return false;
+      if (scanRange === "today") return l.created_at.slice(0, 10) === todayPrefix;
+      return new Date(l.created_at).getTime() >= cutoffMs;
+    }).length;
+
+    const conversionPct =
+      scansInScope.length > 0
+        ? Math.min(100, Number(((ordersInScope / scansInScope.length) * 100).toFixed(1)))
+        : 0;
+
+    const leaderboardMap = new Map<string, { label: string; count: number; propertyName: string }>();
+    scansInScope.forEach((s) => {
+      const prop = data.properties.find((p) => p.id === s.property_id);
+      const label = `${s.source_type === "room" ? "Room" : "Table"} ${s.source_code}`;
+      const key = `${s.property_id}:${label}`;
+      const prev = leaderboardMap.get(key);
+      leaderboardMap.set(key, {
+        label,
+        propertyName: prop?.name || "Property",
+        count: (prev?.count || 0) + 1,
+      });
+    });
+
+    const leaderboard = Array.from(leaderboardMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+
+    const trendMap = new Map<string, number>();
+    [...scansInScope]
+      .sort((a, b) => a.scanned_at.localeCompare(b.scanned_at))
+      .forEach((s) => {
+        const day = s.scanned_at.slice(5, 10);
+        trendMap.set(day, (trendMap.get(day) || 0) + 1);
+      });
+    const trend = Array.from(trendMap.entries()).map(([day, scans]) => ({ day, scans }));
+
+    return {
+      totalScans: scansInScope.length,
+      todayScans,
+      ordersInScope,
+      conversionPct,
+      leaderboard,
+      trend,
+    };
+  }, [data, scanPropFilter, scanRange]);
 
   function copyCode(key: string, value: string) {
     navigator.clipboard.writeText(value);
@@ -161,6 +257,9 @@ export default function TapServePage() {
       upi_id: "",
       contact_phone: "",
       contact_email: "",
+      base_url: "https://tapserve.tkwebsolutions.in",
+      room_range: "101-110",
+      table_range: "T01-T06",
     });
     setOnboardOpen(false);
     notify(
@@ -225,6 +324,34 @@ export default function TapServePage() {
     }
   }
 
+  async function handleTestQrScan() {
+    if (!data) return;
+    const targetPropId = scanPropFilter !== "all" ? scanPropFilter : data.properties[0]?.id;
+    if (!targetPropId) return;
+
+    const res = await fetch("/api/tapserve/qr-scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        property_id: targetPropId,
+        source_type: testScanType,
+        source_code: testScanCode || (testScanType === "room" ? "101" : "T01"),
+        device_type: "mobile",
+      }),
+    });
+    if (!res.ok) {
+      notify("Test Scan Failed", "Could not record test QR scan.", "error");
+      return;
+    }
+    notify(
+      "Test QR Scan Recorded",
+      `${testScanType.toUpperCase()} #${testScanCode} scan logged + added to audit history.`,
+      "info",
+      true
+    );
+    await refreshData();
+  }
+
   async function testLiveKillSwitchApi(prop: Property) {
     const res = await fetch(
       `/api/public/property-status?propertyId=${encodeURIComponent(prop.property_code)}&syncCode=${encodeURIComponent(prop.sync_code)}`,
@@ -234,10 +361,102 @@ export default function TapServePage() {
     setStatusCheckResult(JSON.stringify(json, null, 2));
   }
 
+  async function exportTapServeReport(format: "xlsx" | "pdf", property?: Property) {
+    if (!data) return;
+    const ledgerRows = data.tapserve_ledger
+      .filter((l) => !property || l.property_id === property.id)
+      .map((l) => {
+        const p = data.properties.find((pr) => pr.id === l.property_id);
+        return [
+          l.order_ref,
+          p?.name || l.property_id,
+          l.payment_mode.toUpperCase(),
+          l.base_total,
+          `${l.commission_rate_applied}%`,
+          l.commission_amount,
+          l.status.toUpperCase(),
+          new Date(l.created_at).toLocaleString("en-IN"),
+        ];
+      });
+
+    const scanRows = (data.qr_scans || [])
+      .filter((s) => !property || s.property_id === property.id)
+      .map((s) => {
+        const p = data.properties.find((pr) => pr.id === s.property_id);
+        return [
+          p?.name || s.property_id,
+          s.source_type.toUpperCase(),
+          s.source_code,
+          s.device_type.toUpperCase(),
+          new Date(s.scanned_at).toLocaleString("en-IN"),
+        ];
+      });
+
+    const scopeLabel = property ? `${property.name} (${property.property_code})` : "All Properties";
+
+    const ledgerSheet = {
+      name: "TapServe Ledger",
+      headers: [
+        "Order Ref",
+        "Property",
+        "Payment Mode",
+        "Base Total (INR)",
+        "Commission %",
+        "Commission Due (INR)",
+        "Status",
+        "Date",
+      ],
+      rows: ledgerRows,
+    };
+
+    const scansSheet = {
+      name: "QR Scans Analytics",
+      headers: ["Property", "Source Type", "Room / Table", "Device", "Scanned At"],
+      rows: scanRows,
+    };
+
+    if (format === "xlsx") {
+      await exportExcelWorkbook({
+        filename: property ? `TapServe-${property.property_code}` : "TapServe-All-Properties",
+        reportTitle: `TapServe Report — ${scopeLabel}`,
+        settings: data.settings,
+        sheets: [ledgerSheet, scansSheet],
+        audit: {
+          vertical: "TapServe",
+          scope: scopeLabel,
+          rowCount: ledgerRows.length + scanRows.length,
+        },
+      });
+      notify("Excel Exported", `${scopeLabel} (.xlsx) downloaded.`);
+    } else {
+      const unpaidSum = data.tapserve_ledger
+        .filter((l) => (!property || l.property_id === property.id) && l.status === "unpaid")
+        .reduce((s, l) => s + Number(l.commission_amount), 0);
+
+      await exportBrandedPdfReport({
+        title: `TapServe Operations Report`,
+        subtitle: scopeLabel,
+        settings: data.settings,
+        summaryChips: [
+          { label: "Total Orders", value: String(ledgerRows.length) },
+          { label: "Commission Due", value: formatINR(unpaidSum) },
+          { label: "Total QR Scans", value: String(scanRows.length) },
+        ],
+        sections: [ledgerSheet, scansSheet],
+        audit: {
+          vertical: "TapServe",
+          scope: scopeLabel,
+          rowCount: ledgerRows.length + scanRows.length,
+        },
+      });
+    }
+    await refreshData();
+  }
+
   return (
     <AppShell
-      title="TapServe Property & Commission Control"
-      subtitle="Onboard hotels/cafes, override commission rates, trigger kill switches & reconcile weekly settlements"
+      title="TapServe Property, QR & Commission Control"
+      subtitle="Onboard properties, manage QR codes & scan analytics, override commissions & export reports"
     >
       {loading || !data ? (
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
@@ -333,13 +552,27 @@ export default function TapServePage() {
             </div>
           </div>
 
-          {/* Toolbar */}
+          {/* Toolbar with All-Properties Export */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-base font-extrabold text-[#1F171A] flex items-center gap-2">
               <Building2 className="h-5 w-5 text-[#8B1E3F]" />
               Onboarded Properties ({data.properties.length})
             </h2>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => exportTapServeReport("xlsx")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export Excel
+              </button>
+              <button
+                onClick={() => exportTapServeReport("pdf")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export PDF
+              </button>
               <button
                 onClick={() => {
                   setOrderForm((f) => ({
@@ -351,7 +584,7 @@ export default function TapServePage() {
                 }}
                 className="rounded-xl border border-[#8B1E3F] text-[#8B1E3F] hover:bg-[#FFF1F3] px-3.5 py-2 text-xs font-bold"
               >
-                + Log TapServe Order
+                + Log Order
               </button>
               <button
                 onClick={() => {
@@ -375,6 +608,9 @@ export default function TapServePage() {
               const propUnpaid = data.tapserve_ledger
                 .filter((l) => l.property_id === prop.id && l.status === "unpaid")
                 .reduce((s, l) => s + Number(l.commission_amount), 0);
+              const propScanCount = (data.qr_scans || []).filter(
+                (s) => s.property_id === prop.id
+              ).length;
 
               return (
                 <div
@@ -385,7 +621,7 @@ export default function TapServePage() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-base font-extrabold text-[#1F171A]">{prop.name}</h3>
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
@@ -397,6 +633,9 @@ export default function TapServePage() {
                           }`}
                         >
                           {prop.status}
+                        </span>
+                        <span className="rounded-full bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-0.5 text-[10px] font-bold text-[#8B1E3F]">
+                          {propScanCount} QR scans
                         </span>
                       </div>
                       <p className="text-xs text-[#6B5A60] mt-0.5">
@@ -422,7 +661,7 @@ export default function TapServePage() {
                       <button
                         onClick={() => {
                           setSuspendTarget(prop);
-                          setSuspendReason("Weekly settlement overdue");
+                          setSuspendReason(data.settings.default_suspension_message);
                         }}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-3 py-1.5 text-xs font-bold shrink-0"
                       >
@@ -469,9 +708,9 @@ export default function TapServePage() {
                     </button>
                   </div>
 
-                  {/* Per-Property Commission Override & Settlement */}
+                  {/* Per-Property Commission Override + QR Viewer + Per-Client Export */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FFF1F3]">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span className="text-xs font-semibold text-[#6B5A60]">Rate:</span>
                       <input
                         type="number"
@@ -482,7 +721,7 @@ export default function TapServePage() {
                         onChange={(e) =>
                           setRateEdits((prev) => ({ ...prev, [prop.id]: e.target.value }))
                         }
-                        className="w-20 rounded-lg border border-[#FDE2E7] bg-white px-2.5 py-1 text-xs font-bold"
+                        className="w-16 rounded-lg border border-[#FDE2E7] bg-white px-2 py-1 text-xs font-bold"
                       />
                       <button
                         onClick={() => handlePropertyRateSave(prop)}
@@ -492,12 +731,33 @@ export default function TapServePage() {
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        onClick={() => setQrModalProperty(prop)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        <QrCode className="h-3.5 w-3.5" />
+                        View & Download QRs
+                      </button>
+                      <button
+                        onClick={() => exportTapServeReport("xlsx", prop)}
+                        className="rounded-lg bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-1 text-[11px] font-bold text-[#6E142C]"
+                        title="Export Property Excel"
+                      >
+                        .xlsx
+                      </button>
+                      <button
+                        onClick={() => exportTapServeReport("pdf", prop)}
+                        className="rounded-lg bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-1 text-[11px] font-bold text-[#6E142C]"
+                        title="Export Property PDF"
+                      >
+                        PDF
+                      </button>
                       <button
                         onClick={() => testLiveKillSwitchApi(prop)}
-                        className="rounded-lg border border-[#FDE2E7] px-2.5 py-1 text-[11px] font-semibold text-[#4A3B40] hover:bg-[#FFF1F3]"
+                        className="rounded-lg border border-[#FDE2E7] px-2 py-1 text-[11px] font-semibold text-[#4A3B40] hover:bg-[#FFF1F3]"
                       >
-                        Verify Live API
+                        Live API
                       </button>
                       {propUnpaid > 0 && (
                         <button
@@ -531,6 +791,170 @@ export default function TapServePage() {
               <pre className="text-xs font-mono bg-[#FFF1F3] rounded-xl p-3 overflow-x-auto text-[#1F171A]">
                 {statusCheckResult}
               </pre>
+            </div>
+          )}
+
+          {/* QR Scans Analytics Section */}
+          {qrAnalytics && (
+            <div className="glass-card rounded-2xl p-5 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-[#1F171A] flex items-center gap-2">
+                    <Activity className="h-5 w-5 text-[#8B1E3F]" />
+                    QR Scans Analytics & Conversion
+                  </h2>
+                  <p className="text-xs text-[#6B5A60]">
+                    Real-time room & table QR scan telemetry ingested via POST /api/public/qr-scan
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={scanPropFilter}
+                    onChange={(e) => setScanPropFilter(e.target.value)}
+                    className="rounded-xl border border-[#FDE2E7] bg-white px-3 py-1.5 text-xs font-bold text-[#6E142C]"
+                  >
+                    <option value="all">All Properties</option>
+                    {data.properties.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="inline-flex rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] p-0.5">
+                    {(
+                      [
+                        { id: "today", label: "Today" },
+                        { id: "7d", label: "7 Days" },
+                        { id: "30d", label: "30 Days" },
+                      ] as const
+                    ).map((r) => (
+                      <button
+                        key={r.id}
+                        onClick={() => setScanRange(r.id)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold ${
+                          scanRange === r.id
+                            ? "bg-[#8B1E3F] text-white"
+                            : "text-[#6E142C]"
+                        }`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Test QR Scan Controls */}
+                  <div className="flex items-center gap-1 bg-[#FFF1F3] border border-[#FDE2E7] rounded-xl p-1">
+                    <select
+                      value={testScanType}
+                      onChange={(e) => setTestScanType(e.target.value as "room" | "table")}
+                      className="rounded-lg bg-white px-2 py-1 text-[11px] font-bold"
+                    >
+                      <option value="room">Room</option>
+                      <option value="table">Table</option>
+                    </select>
+                    <input
+                      value={testScanCode}
+                      onChange={(e) => setTestScanCode(e.target.value)}
+                      className="w-14 rounded-lg bg-white px-2 py-1 text-[11px] font-mono font-bold"
+                      placeholder="101"
+                    />
+                    <button
+                      onClick={handleTestQrScan}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-2.5 py-1 text-[11px] font-bold"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Test QR Scan
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] p-3.5">
+                  <p className="text-[11px] font-semibold text-[#6B5A60]">Total QR Scans</p>
+                  <p className="text-2xl font-extrabold text-[#1F171A] mt-1">
+                    {qrAnalytics.totalScans}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] p-3.5">
+                  <p className="text-[11px] font-semibold text-[#6B5A60]">Today&apos;s Scans</p>
+                  <p className="text-2xl font-extrabold text-[#8B1E3F] mt-1">
+                    {qrAnalytics.todayScans}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] p-3.5">
+                  <p className="text-[11px] font-semibold text-[#6B5A60]">
+                    Scan → Order Conversion
+                  </p>
+                  <p className="text-2xl font-extrabold text-emerald-700 mt-1">
+                    {qrAnalytics.conversionPct}%
+                  </p>
+                  <p className="text-[10px] text-[#6B5A60]">
+                    {qrAnalytics.ordersInScope} orders / {qrAnalytics.totalScans} scans
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] p-3.5">
+                  <p className="text-[11px] font-semibold text-[#6B5A60]">Top Spot</p>
+                  <p className="text-lg font-extrabold text-[#6E142C] mt-1 truncate">
+                    {qrAnalytics.leaderboard[0]?.label || "—"}
+                  </p>
+                  <p className="text-[10px] text-[#6B5A60]">
+                    {qrAnalytics.leaderboard[0]
+                      ? `${qrAnalytics.leaderboard[0].count} scans`
+                      : "No scans in range"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-7 h-56">
+                  {chartsReady && (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={qrAnalytics.trend}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#FDE2E7" />
+                        <XAxis dataKey="day" tick={{ fontSize: 11, fill: "#4A3B40" }} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#4A3B40" }} />
+                        <Tooltip />
+                        <Area
+                          type="monotone"
+                          dataKey="scans"
+                          name="QR Scans"
+                          stroke="#8B1E3F"
+                          strokeWidth={2.5}
+                          fill="#FDE2E7"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+
+                <div className="lg:col-span-5 rounded-2xl bg-[#FFF1F3]/60 border border-[#FDE2E7] p-4 space-y-2.5">
+                  <h3 className="text-xs font-extrabold text-[#6E142C] uppercase tracking-wider">
+                    Top Scanned Rooms & Tables
+                  </h3>
+                  {qrAnalytics.leaderboard.map((row, idx) => (
+                    <div
+                      key={`${row.propertyName}-${row.label}`}
+                      className="flex items-center justify-between text-xs bg-white rounded-xl px-3 py-2 border border-[#FDE2E7]"
+                    >
+                      <span className="font-bold text-[#1F171A] truncate">
+                        #{idx + 1} {row.label}{" "}
+                        <span className="font-normal text-[#6B5A60]">• {row.propertyName}</span>
+                      </span>
+                      <span className="shrink-0 font-extrabold text-[#8B1E3F]">
+                        {row.count} scans
+                      </span>
+                    </div>
+                  ))}
+                  {qrAnalytics.leaderboard.length === 0 && (
+                    <p className="text-xs text-[#6B5A60] py-4 text-center">
+                      No QR scans recorded for this selection.
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -626,6 +1050,16 @@ export default function TapServePage() {
         </div>
       )}
 
+      {qrModalProperty && data && (
+        <TapServeQrModal
+          property={qrModalProperty}
+          settings={data.settings}
+          onClose={() => setQrModalProperty(null)}
+          onSaved={refreshData}
+          notify={notify}
+        />
+      )}
+
       {/* Onboard Property Modal */}
       {onboardOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F171A]/35 backdrop-blur-sm p-4">
@@ -663,6 +1097,27 @@ export default function TapServePage() {
                 className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
               />
             </div>
+            <input
+              type="url"
+              placeholder="Ordering Base URL (https://...)"
+              value={onboardForm.base_url}
+              onChange={(e) => setOnboardForm((f) => ({ ...f, base_url: e.target.value }))}
+              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                placeholder="Room Range (e.g. 101-120)"
+                value={onboardForm.room_range}
+                onChange={(e) => setOnboardForm((f) => ({ ...f, room_range: e.target.value }))}
+                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
+              />
+              <input
+                placeholder="Table Range (e.g. T01-T10)"
+                value={onboardForm.table_range}
+                onChange={(e) => setOnboardForm((f) => ({ ...f, table_range: e.target.value }))}
+                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <input
                 placeholder="UPI ID"
@@ -679,20 +1134,11 @@ export default function TapServePage() {
                 className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
               />
             </div>
-            <input
-              type="email"
-              placeholder="Contact Email (optional)"
-              value={onboardForm.contact_email}
-              onChange={(e) =>
-                setOnboardForm((f) => ({ ...f, contact_email: e.target.value }))
-              }
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setOnboardOpen(false)}
-                className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60] hover:bg-[#FFF1F3]"
+                className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
                 Cancel
               </button>
@@ -717,7 +1163,8 @@ export default function TapServePage() {
             <p className="text-xs text-[#6B5A60]">
               Client TapServe apps polling <code>/api/public/property-status</code> will immediately lock ordering and display this reason.
             </p>
-            <input
+            <textarea
+              rows={2}
               value={suspendReason}
               onChange={(e) => setSuspendReason(e.target.value)}
               placeholder="Reason (e.g. Weekly settlement overdue)"

@@ -2,9 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { FileText, Film, Megaphone, Plus, TrendingUp } from "lucide-react";
+import { FileSpreadsheet, FileText, Film, Megaphone, Plus, Printer, TrendingUp } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { BrandBoostClient } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -87,6 +88,72 @@ export default function BrandBoostPage() {
     }
   }
 
+  async function handleExport(format: "xlsx" | "pdf", single?: BrandBoostClient) {
+    if (!data) return;
+    const list = single ? [single] : data.brandboost_clients;
+    const rows = list.map((c) => [
+      c.business_name,
+      c.client_name,
+      c.monthly_retainer,
+      c.meta_ad_spend,
+      c.google_ad_spend,
+      `${c.roas}x`,
+      c.reels_delivered,
+      c.reels_committed,
+      c.status.toUpperCase(),
+      c.campaign_notes,
+    ]);
+
+    const sheet = {
+      name: "BrandBoost Retainers",
+      headers: [
+        "Business",
+        "Client",
+        "Retainer (INR)",
+        "Meta Spend (INR)",
+        "Google Spend (INR)",
+        "ROAS",
+        "Reels Delivered",
+        "Reels Committed",
+        "Status",
+        "Campaign Notes",
+      ],
+      rows,
+    };
+
+    const scopeLabel = single ? single.business_name : "All BrandBoost Clients";
+
+    if (format === "xlsx") {
+      await exportExcelWorkbook({
+        filename: single
+          ? `BrandBoost-${single.business_name.replace(/\s+/g, "-")}`
+          : "BrandBoost-All-Clients",
+        reportTitle: `BrandBoost Report — ${scopeLabel}`,
+        settings: data.settings,
+        sheets: [sheet],
+        audit: { vertical: "BrandBoost", scope: scopeLabel, rowCount: rows.length },
+      });
+      notify("Excel Exported", `${scopeLabel} (.xlsx) downloaded.`);
+    } else {
+      const totalAdSpend = list.reduce(
+        (s, c) => s + Number(c.meta_ad_spend) + Number(c.google_ad_spend),
+        0
+      );
+      await exportBrandedPdfReport({
+        title: "BrandBoost Retainers & Ads Report",
+        subtitle: scopeLabel,
+        settings: data.settings,
+        summaryChips: [
+          { label: "Accounts", value: String(list.length) },
+          { label: "Total Ad Spend", value: formatINR(totalAdSpend) },
+        ],
+        sections: [sheet],
+        audit: { vertical: "BrandBoost", scope: scopeLabel, rowCount: rows.length },
+      });
+    }
+    await refreshData();
+  }
+
   return (
     <AppShell
       title="BrandBoost Retainers & Ads"
@@ -96,17 +163,33 @@ export default function BrandBoostPage() {
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
       ) : (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-semibold text-[#6B5A60]">
               {data.brandboost_clients.length} Retainer Accounts
             </p>
-            <button
-              onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
-            >
-              <Plus className="h-4 w-4" />
-              Add BrandBoost Client
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => handleExport("xlsx")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export Excel
+              </button>
+              <button
+                onClick={() => handleExport("pdf")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export PDF
+              </button>
+              <button
+                onClick={() => setModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
+              >
+                <Plus className="h-4 w-4" />
+                Add BrandBoost Client
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -167,21 +250,35 @@ export default function BrandBoostPage() {
                         style={{ width: `${reelPct}%` }}
                       />
                     </div>
-                    <div className="flex justify-between items-center pt-1">
+                    <div className="flex flex-wrap justify-between items-center gap-1.5 pt-1">
                       <button
                         onClick={() => incrementReel(c)}
                         disabled={c.reels_delivered >= c.reels_committed}
                         className="rounded-lg bg-[#FFF1F3] hover:bg-[#FDE2E7] disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold text-[#8B1E3F]"
                       >
-                        +1 Reel Delivered
+                        +1 Reel
                       </button>
-                      <Link
-                        href={`/billing?vertical=brandboost&client=${encodeURIComponent(c.client_name)}&business=${encodeURIComponent(c.business_name)}&amount=${c.monthly_retainer}`}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6E142C] hover:underline"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Bill Retainer
-                      </Link>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => handleExport("xlsx", c)}
+                          className="rounded-lg bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-1 text-[11px] font-bold text-[#6E142C]"
+                        >
+                          .xlsx
+                        </button>
+                        <button
+                          onClick={() => handleExport("pdf", c)}
+                          className="rounded-lg bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-1 text-[11px] font-bold text-[#6E142C]"
+                        >
+                          PDF
+                        </button>
+                        <Link
+                          href={`/billing?vertical=brandboost&client=${encodeURIComponent(c.client_name)}&business=${encodeURIComponent(c.business_name)}&amount=${c.monthly_retainer}`}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6E142C] hover:underline"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          Bill
+                        </Link>
+                      </div>
                     </div>
                   </div>
 

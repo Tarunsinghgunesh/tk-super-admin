@@ -21,6 +21,24 @@ const globalAuthStore = globalThis as unknown as {
   __tkOtpChallenge?: OtpChallenge | null;
 };
 
+export function validateAuthEnvironment(): string[] {
+  if (process.env.NODE_ENV !== "production") {
+    return [];
+  }
+  const missing: string[] = [];
+  if (!process.env.OWNER_WHITELIST_EMAIL?.trim()) {
+    missing.push("OWNER_WHITELIST_EMAIL");
+  }
+  if (!process.env.ADMIN_PASSCODE?.trim()) {
+    missing.push("ADMIN_PASSCODE");
+  }
+  const signingSecret = process.env.SESSION_SIGNING_SECRET?.trim();
+  if (!signingSecret || signingSecret.length < 32) {
+    missing.push("SESSION_SIGNING_SECRET (min 32 chars)");
+  }
+  return missing;
+}
+
 export function getWhitelistedFounderEmail(): string {
   return (process.env.OWNER_WHITELIST_EMAIL || "tarunsinghgunesh@gmail.com")
     .trim()
@@ -28,7 +46,7 @@ export function getWhitelistedFounderEmail(): string {
 }
 
 export function getAdminPasscode(): string {
-  return process.env.ADMIN_PASSCODE || "TK-VAULT-2026-DEV";
+  return (process.env.ADMIN_PASSCODE || "TK-VAULT-2026-DEV").trim();
 }
 
 /**

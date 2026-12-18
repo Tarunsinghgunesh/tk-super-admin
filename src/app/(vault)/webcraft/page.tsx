@@ -2,9 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CalendarClock, FileText, Globe, Plus } from "lucide-react";
+import { CalendarClock, FileSpreadsheet, FileText, Globe, Plus, Printer } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { WebCraftClient } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -89,6 +90,70 @@ export default function WebCraftPage() {
     }
   }
 
+  async function handleExport(format: "xlsx" | "pdf", single?: WebCraftClient) {
+    if (!data) return;
+    const list = single ? [single] : data.webcraft_clients;
+    const rows = list.map((c) => [
+      c.business_name,
+      c.client_name,
+      c.domain,
+      c.tech_stack,
+      c.renewal_date,
+      c.hosting_status.replace("_", " ").toUpperCase(),
+      c.project_value,
+      c.paid_amount,
+      Math.max(0, c.project_value - c.paid_amount),
+      c.status.toUpperCase(),
+    ]);
+
+    const sheet = {
+      name: "WebCraft Clients",
+      headers: [
+        "Business",
+        "Client",
+        "Domain",
+        "Tech Stack",
+        "Renewal Date",
+        "Hosting",
+        "Project Value (INR)",
+        "Paid (INR)",
+        "Pending Due (INR)",
+        "Status",
+      ],
+      rows,
+    };
+
+    const scopeLabel = single ? single.business_name : "All WebCraft Clients";
+
+    if (format === "xlsx") {
+      await exportExcelWorkbook({
+        filename: single ? `WebCraft-${single.domain}` : "WebCraft-All-Clients",
+        reportTitle: `WebCraft Report — ${scopeLabel}`,
+        settings: data.settings,
+        sheets: [sheet],
+        audit: { vertical: "WebCraft", scope: scopeLabel, rowCount: rows.length },
+      });
+      notify("Excel Exported", `${scopeLabel} (.xlsx) downloaded.`);
+    } else {
+      const totalDue = list.reduce(
+        (s, c) => s + Math.max(0, c.project_value - c.paid_amount),
+        0
+      );
+      await exportBrandedPdfReport({
+        title: "WebCraft Clients & Hosting Report",
+        subtitle: scopeLabel,
+        settings: data.settings,
+        summaryChips: [
+          { label: "Projects", value: String(list.length) },
+          { label: "Pending Dues", value: formatINR(totalDue) },
+        ],
+        sections: [sheet],
+        audit: { vertical: "WebCraft", scope: scopeLabel, rowCount: rows.length },
+      });
+    }
+    await refreshData();
+  }
+
   return (
     <AppShell
       title="WebCraft Clients & Hosting"
@@ -98,17 +163,33 @@ export default function WebCraftPage() {
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
       ) : (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-semibold text-[#6B5A60]">
               {data.webcraft_clients.length} Active WebCraft Projects
             </p>
-            <button
-              onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
-            >
-              <Plus className="h-4 w-4" />
-              Add WebCraft Client
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => handleExport("xlsx")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export Excel
+              </button>
+              <button
+                onClick={() => handleExport("pdf")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] hover:bg-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Export PDF
+              </button>
+              <button
+                onClick={() => setModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
+              >
+                <Plus className="h-4 w-4" />
+                Add WebCraft Client
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -194,18 +275,32 @@ export default function WebCraftPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#FFF1F3]">
-                    <Link
-                      href={`/billing?vertical=webcraft&client=${encodeURIComponent(c.client_name)}&business=${encodeURIComponent(c.business_name)}&amount=${due > 0 ? due : c.project_value}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] hover:bg-[#FDE2E7] px-3 py-1.5 text-xs font-bold text-[#6E142C]"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      1-Click Invoice
-                    </Link>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#FFF1F3]">
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        href={`/billing?vertical=webcraft&client=${encodeURIComponent(c.client_name)}&business=${encodeURIComponent(c.business_name)}&amount=${due > 0 ? due : c.project_value}`}
+                        className="inline-flex items-center gap-1 rounded-xl bg-[#FFF1F3] hover:bg-[#FDE2E7] px-2.5 py-1.5 text-[11px] font-bold text-[#6E142C]"
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Invoice
+                      </Link>
+                      <button
+                        onClick={() => handleExport("xlsx", c)}
+                        className="rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-1.5 text-[11px] font-bold text-[#6E142C]"
+                      >
+                        .xlsx
+                      </button>
+                      <button
+                        onClick={() => handleExport("pdf", c)}
+                        className="rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] px-2 py-1.5 text-[11px] font-bold text-[#6E142C]"
+                      >
+                        PDF
+                      </button>
+                    </div>
                     {due > 0 && (
                       <button
                         onClick={() => handleQuickPayMilestone(c)}
-                        className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+                        className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
                       >
                         Mark Paid
                       </button>
