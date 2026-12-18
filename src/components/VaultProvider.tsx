@@ -31,6 +31,8 @@ interface ToastItem {
 interface VaultContextValue {
   data: VaultPayload | null;
   loading: boolean;
+  syncing: boolean;
+  lastSyncedAt: Date | null;
   error: string | null;
   soundMuted: boolean;
   toggleMute: () => void;
@@ -56,6 +58,8 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
 export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<VaultPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [soundMuted, setSoundMutedState] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -83,6 +87,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshData = useCallback(async () => {
+    setSyncing(true);
     try {
       const res = await fetch("/api/dashboard", { cache: "no-store" });
       if (res.status === 401) {
@@ -117,11 +122,13 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       prevLedgerLenRef.current = ledgerLen;
 
       setData(json);
+      setLastSyncedAt(new Date());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load data");
     } finally {
       setLoading(false);
+      setSyncing(false);
     }
   }, [notify]);
 
@@ -221,6 +228,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       value={{
         data,
         loading,
+        syncing,
+        lastSyncedAt,
         error,
         soundMuted,
         toggleMute,

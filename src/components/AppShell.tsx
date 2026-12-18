@@ -8,6 +8,7 @@ import {
   Bell,
   Building2,
   CheckSquare,
+  Clock,
   FileSpreadsheet,
   Globe,
   History,
@@ -23,6 +24,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { formatIstCompactClock, formatIstFullClock } from "@/lib/istTime";
 import { AskAiDrawer } from "./AskAiDrawer";
 import { CommandSearchModal } from "./CommandSearchModal";
 import { useVault } from "./VaultProvider";
@@ -55,6 +57,15 @@ export function AppShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [nowDate, setNowDate] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    setMounted(true);
+    setNowDate(new Date());
+    const timer = setInterval(() => setNowDate(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const unreadInboxCount = data?.inbox_messages.filter((m) => !m.is_read).length ?? 0;
   const pendingApprovalCount =
@@ -202,6 +213,26 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2">
+              {mounted ? (
+                <div
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF1F3] border border-[#FDE2E7] px-3 py-1.5 text-[11px] font-bold text-[#6E142C] shadow-2xs"
+                  title="Live India Standard Time (Asia/Kolkata)"
+                >
+                  <Clock className="h-3.5 w-3.5 text-[#8B1E3F] shrink-0" />
+                  <span className="hidden md:inline whitespace-nowrap tabular-nums">
+                    {formatIstFullClock(nowDate)}
+                  </span>
+                  <span className="md:hidden whitespace-nowrap tabular-nums">
+                    {formatIstCompactClock(nowDate)}
+                  </span>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF1F3] border border-[#FDE2E7] px-3 py-1.5 text-[11px] font-bold text-[#6E142C]">
+                  <Clock className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                  <span>IST</span>
+                </div>
+              )}
+
               <button
                 onClick={() => setSearchOpen(true)}
                 className="flex items-center gap-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FDE2E7] border border-[#FDE2E7] px-3 py-2 text-xs font-semibold text-[#6E142C] transition-colors"

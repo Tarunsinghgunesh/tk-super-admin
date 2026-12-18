@@ -1,0 +1,170 @@
+"use client";
+
+import React, { useState } from "react";
+import { BellRing, Mail, MessageCircle } from "lucide-react";
+import {
+  buildWhatsAppInvoiceUrl,
+  buildWhatsAppReminderUrl,
+  computeInvoiceTotals,
+} from "@/lib/messaging";
+import { AppSettings, Invoice } from "@/types/vault";
+
+export function ClientCommunicationActions({
+  invoice,
+  settings,
+  onDone,
+  notify,
+  compact = false,
+}: {
+  invoice: Invoice;
+  settings: AppSettings;
+  onDone?: () => Promise<void>;
+  notify: (
+    title: string,
+    description?: string,
+    tone?: "success" | "error" | "info",
+    chime?: boolean
+  ) => void;
+  compact?: boolean;
+}) {
+  const [sending, setSending] = useState<"invoice" | "reminder" | "wa" | null>(null);
+  const { due } = computeInvoiceTotals(invoice);
+
+  const invoicePayload = {
+    invoice_number: invoice.invoice_number,
+    invoice_date: invoice.invoice_date || invoice.created_at.slice(0, 10),
+    due_date: invoice.due_date,
+    client_name: invoice.client_name,
+    business_name: invoice.business_name,
+    client_phone: invoice.client_phone,
+    lead_id: invoice.lead_id,
+    items: invoice.items,
+    payments: invoice.payments || [],
+    subtotal: invoice.subtotal,
+    gst_rate: invoice.gst_rate,
+    gst_amount: invoice.gst_amount,
+    total_amount: invoice.total_amount,
+  };
+
+  async function sendEmail(reminderOnly: boolean) {
+    if (!invoice.client_email) {
+      notify("Client Email Missing", "Add the client's email address first to send mail.", "error");
+      return;
+    }
+    setSending(reminderOnly ? "reminder" : "invoice");
+    try {
+      const res = await fetch("/api/invoices/send-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to_email: invoice.client_email,
+          ...invoicePayload,
+          reminder_only: reminderOnly,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("Email Failed", json.error || "Could not send email via Resend.", "error");
+        return;
+      }
+      notify(
+        reminderOnly ? "Reminder Email Sent" : "Invoice Email Sent",
+        `Delivered to ${invoice.client_email}`,
+        "success",
+        true
+      );
+      if (onDone) await onDone();
+    } catch {
+      notify("Network Error", "Could not reach /api/invoices/send-email", "error");
+    } finally {
+      setSending(null);
+    }
+  }
+
+  async function openWhatsApp(reminderOnly: boolean) {
+    if (!invoice.client_phone) {
+      notify("Phone Missing", "Add client's phone / WhatsApp number first.", "error");
+      return;
+    }
+    setSending("wa");
+    let pdfUrl: string | null = null;
+    try {
+      const res = await fetch("/api/invoices/share-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...invoicePayload, reminder_only: reminderOnly }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        pdfUrl = json.url || null;
+      }
+    } catch {
+      pdfUrl = null;
+    } finally {
+      setSending(null);
+    }
+
+    const url = reminderOnly
+      ? buildWhatsAppReminderUrl(invoice, settings, pdfUrl)
+      : buildWhatsAppInvoiceUrl(invoice, settings, pdfUrl);
+    if (url) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  const btnCls = compact
+    ? "inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold"
+    : "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold";
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        disabled={sending !== null}
+        onClick={() => sendEmail(false)}
+        className={`${btnCls} bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white disabled:opacity-50`}
+        title="Send Branded Invoice Email via Resend"
+      >
+        <Mail className="h-3 w-3" />
+        <span>{sending === "invoice" ? "Sending..." : "Send Mail"}</span>
+      </button>
+
+      <button
+        type="button"
+        disabled={sending !== null}
+        onClick={() => openWhatsApp(false)}
+        className={`${btnCls} bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50`}
+        title="Send Invoice Summary on WhatsApp"
+      >
+        <MessageCircle className="h-3 w-3" />
+        <span>WhatsApp</span>
+      </button>
+
+      {due > 0 && (
+        <>
+          <button
+            type="button"
+            disabled={sending !== null}
+            onClick={() => sendEmail(true)}
+            className={`${btnCls} bg-[#FFF1F3] border border-[#F3C6D0] hover:bg-[#FDE2E7] text-[#8B1E3F] disabled:opacity-50`}
+            title="Send Pending Payment Reminder Email"
+          >
+            <BellRing className="h-3 w-3" />
+            <span>{sending === "reminder" ? "Sending..." : "Remind Mail"}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={sending !== null}
+            onClick={() => openWhatsApp(true)}
+            className={`${btnCls} bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 disabled:opacity-50`}
+            title="Send Pending Balance Reminder on WhatsApp"
+          >
+            <BellRing className="h-3 w-3" />
+            <span>Remind WA</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

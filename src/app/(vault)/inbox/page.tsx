@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { CheckCircle2, Inbox, Plus, Webhook } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { InboxChannel, InboxMessage } from "@/types/vault";
 
 const TABS: Array<{ id: "all" | InboxChannel; label: string }> = [
@@ -148,6 +149,9 @@ export default function UnifiedInboxPage() {
                   </p>
                   <p className="text-xs font-semibold text-[#6E142C] truncate">{m.subject}</p>
                   <p className="text-xs text-[#6B5A60] truncate mt-0.5">{m.preview}</p>
+                  <p className="text-[10px] font-semibold text-[#8B1E3F] mt-1">
+                    {formatIstRelativeAndExact(m.created_at)}
+                  </p>
                 </button>
               ))}
               {filtered.length === 0 && (
@@ -171,7 +175,10 @@ export default function UnifiedInboxPage() {
                         {activeMessage.subject}
                       </h2>
                       <p className="text-xs text-[#6B5A60]">
-                        From: <strong>{activeMessage.sender_name}</strong>
+                        From: <strong>{activeMessage.sender_name}</strong> •{" "}
+                        <span className="text-[#8B1E3F] font-semibold">
+                          {formatIstRelativeAndExact(activeMessage.created_at)}
+                        </span>
                       </p>
                     </div>
                     <div className="flex items-center gap-2">

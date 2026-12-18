@@ -5,6 +5,7 @@ import { Download, FileSpreadsheet, History, Printer, Search } from "lucide-reac
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
+import { formatIstRelativeAndExact } from "@/lib/istTime";
 
 export default function AuditHistoryPage() {
   const { data, loading, refreshData, notify } = useVault();
@@ -171,7 +172,7 @@ export default function AuditHistoryPage() {
                   {filtered.map((log) => (
                     <tr key={log.id} className="hover:bg-[#FFF1F3]/40">
                       <td className="py-3 px-4 font-mono text-[11px] text-[#6B5A60] whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString("en-IN")}
+                        {formatIstRelativeAndExact(log.created_at)}
                       </td>
                       <td className="py-3 px-4 font-semibold">{log.actor}</td>
                       <td className="py-3 px-4">

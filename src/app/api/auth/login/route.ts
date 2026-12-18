@@ -118,6 +118,8 @@ export async function POST(req: Request) {
       let delivery: "resend" | "console" = "console";
 
       if (resendKey) {
+        const alertsFrom =
+          process.env.EMAIL_ALERTS_FROM?.trim() || "TK Vault <alerts@tkwebsolutions.in>";
         try {
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
@@ -126,8 +128,9 @@ export async function POST(req: Request) {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              from: "TK Super Admin OS <security@tkwebsolutions.in>",
+              from: alertsFrom,
               to: [cleanEmail],
+              reply_to: "billing@tkwebsolutions.in",
               subject: "Your TK Vault One-Time Login Code",
               text: `Your TK Super Admin OS verification code is ${code}. It expires in 10 minutes.`,
             }),

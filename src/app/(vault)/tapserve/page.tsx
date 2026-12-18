@@ -28,9 +28,12 @@ import {
   YAxis,
 } from "recharts";
 import { AppShell } from "@/components/AppShell";
+import { ClientCommunicationActions } from "@/components/ClientCommunicationActions";
 import { TapServeQrModal } from "@/components/TapServeQrModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
+import { formatIstRelativeAndExact } from "@/lib/istTime";
+import { tapservePropertyToInvoice } from "@/lib/messaging";
 import { Property } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -769,6 +772,17 @@ export default function TapServePage() {
                       )}
                     </div>
                   </div>
+
+                  {/* 1-Tap Settlement Mail & WhatsApp */}
+                  <div className="pt-2 border-t border-[#FFF1F3]">
+                    <ClientCommunicationActions
+                      invoice={tapservePropertyToInvoice(prop, propUnpaid, data.settings)}
+                      settings={data.settings}
+                      onDone={refreshData}
+                      notify={notify}
+                      compact
+                    />
+                  </div>
                 </div>
               );
             })}
@@ -953,6 +967,34 @@ export default function TapServePage() {
                       No QR scans recorded for this selection.
                     </p>
                   )}
+
+                  <div className="pt-2 border-t border-[#FDE2E7] space-y-1.5">
+                    <p className="text-[10px] font-extrabold text-[#6E142C] uppercase tracking-wider">
+                      Latest Scan Activity (IST)
+                    </p>
+                    {(data.qr_scans || [])
+                      .filter((s) => scanPropFilter === "all" || s.property_id === scanPropFilter)
+                      .slice(0, 3)
+                      .map((s) => {
+                        const prop = data.properties.find((p) => p.id === s.property_id);
+                        return (
+                          <div
+                            key={s.id}
+                            className="flex items-center justify-between text-[11px] text-[#5E4A51]"
+                          >
+                            <span className="truncate">
+                              <strong className="text-[#1F171A]">
+                                {s.source_type === "room" ? "Room" : "Table"} {s.source_code}
+                              </strong>{" "}
+                              ({prop?.name.split(" ")[0] || "Property"})
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] text-[#8B1E3F]">
+                              {formatIstRelativeAndExact(s.scanned_at)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -987,6 +1029,7 @@ export default function TapServePage() {
                   <tr className="border-b border-[#FDE2E7] text-[#6B5A60]">
                     <th className="py-2.5 px-3">Order Ref</th>
                     <th className="py-2.5 px-3">Property</th>
+                    <th className="py-2.5 px-3">Time (IST)</th>
                     <th className="py-2.5 px-3">Order Total</th>
                     <th className="py-2.5 px-3">Rate</th>
                     <th className="py-2.5 px-3">Commission</th>
@@ -1007,6 +1050,9 @@ export default function TapServePage() {
                           </td>
                           <td className="py-2.5 px-3 font-semibold">
                             {prop?.name || entry.property_id}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-[#5E4A51] whitespace-nowrap">
+                            {formatIstRelativeAndExact(entry.created_at)}
                           </td>
                           <td className="py-2.5 px-3">{formatINR(entry.base_total)}</td>
                           <td className="py-2.5 px-3">{entry.commission_rate_applied}%</td>
@@ -1062,76 +1108,129 @@ export default function TapServePage() {
 
       {/* Onboard Property Modal */}
       {onboardOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F171A]/35 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F171A]/35 backdrop-blur-sm p-4 overflow-y-auto">
           <form
             onSubmit={handleOnboard}
-            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-[#FDE2E7] space-y-3"
+            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-[#FDE2E7] space-y-3 my-8"
           >
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Onboard New TapServe Property
             </h3>
-            <input
-              required
-              placeholder="Hotel / Cafe Name"
-              value={onboardForm.name}
-              onChange={(e) => setOnboardForm((f) => ({ ...f, name: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Hotel / Cafe Name
+              </label>
               <input
                 required
-                placeholder="City"
-                value={onboardForm.city}
-                onChange={(e) => setOnboardForm((f) => ({ ...f, city: e.target.value }))}
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-              />
-              <input
-                required
-                type="number"
-                step="0.1"
-                placeholder="Commission %"
-                value={onboardForm.commission_rate}
-                onChange={(e) =>
-                  setOnboardForm((f) => ({ ...f, commission_rate: e.target.value }))
-                }
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-              />
-            </div>
-            <input
-              type="url"
-              placeholder="Ordering Base URL (https://...)"
-              value={onboardForm.base_url}
-              onChange={(e) => setOnboardForm((f) => ({ ...f, base_url: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                placeholder="Room Range (e.g. 101-120)"
-                value={onboardForm.room_range}
-                onChange={(e) => setOnboardForm((f) => ({ ...f, room_range: e.target.value }))}
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
-              />
-              <input
-                placeholder="Table Range (e.g. T01-T10)"
-                value={onboardForm.table_range}
-                onChange={(e) => setOnboardForm((f) => ({ ...f, table_range: e.target.value }))}
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
+                placeholder="e.g. Hotel Amar Palace"
+                value={onboardForm.name}
+                onChange={(e) => setOnboardForm((f) => ({ ...f, name: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  City
+                </label>
+                <input
+                  required
+                  placeholder="Bharatpur"
+                  value={onboardForm.city}
+                  onChange={(e) => setOnboardForm((f) => ({ ...f, city: e.target.value }))}
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Commission Rate (%)
+                </label>
+                <input
+                  required
+                  type="number"
+                  step="0.1"
+                  value={onboardForm.commission_rate}
+                  onChange={(e) =>
+                    setOnboardForm((f) => ({ ...f, commission_rate: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm font-bold"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Ordering Base URL
+              </label>
               <input
-                placeholder="UPI ID"
-                value={onboardForm.upi_id}
-                onChange={(e) => setOnboardForm((f) => ({ ...f, upi_id: e.target.value }))}
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                type="url"
+                placeholder="https://tapserve.tkwebsolutions.in"
+                value={onboardForm.base_url}
+                onChange={(e) => setOnboardForm((f) => ({ ...f, base_url: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Room Range
+                </label>
+                <input
+                  placeholder="101-120"
+                  value={onboardForm.room_range}
+                  onChange={(e) => setOnboardForm((f) => ({ ...f, room_range: e.target.value }))}
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Table Range
+                </label>
+                <input
+                  placeholder="T01-T10"
+                  value={onboardForm.table_range}
+                  onChange={(e) => setOnboardForm((f) => ({ ...f, table_range: e.target.value }))}
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Property UPI ID
+                </label>
+                <input
+                  placeholder="hotel@okicici"
+                  value={onboardForm.upi_id}
+                  onChange={(e) => setOnboardForm((f) => ({ ...f, upi_id: e.target.value }))}
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Phone / WhatsApp
+                </label>
+                <input
+                  placeholder="+91 98290..."
+                  value={onboardForm.contact_phone}
+                  onChange={(e) =>
+                    setOnboardForm((f) => ({ ...f, contact_phone: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Contact Email (Optional)
+              </label>
               <input
-                placeholder="Contact Phone"
-                value={onboardForm.contact_phone}
+                type="email"
+                placeholder="desk@hotel.in"
+                value={onboardForm.contact_email}
                 onChange={(e) =>
-                  setOnboardForm((f) => ({ ...f, contact_phone: e.target.value }))
+                  setOnboardForm((f) => ({ ...f, contact_email: e.target.value }))
                 }
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -1146,7 +1245,7 @@ export default function TapServePage() {
                 type="submit"
                 className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold"
               >
-                Generate IDs & Onboard
+                Generate IDs &amp; Onboard
               </button>
             </div>
           </form>
@@ -1163,13 +1262,18 @@ export default function TapServePage() {
             <p className="text-xs text-[#6B5A60]">
               Client TapServe apps polling <code>/api/public/property-status</code> will immediately lock ordering and display this reason.
             </p>
-            <textarea
-              rows={2}
-              value={suspendReason}
-              onChange={(e) => setSuspendReason(e.target.value)}
-              placeholder="Reason (e.g. Weekly settlement overdue)"
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Suspension Notice Displayed to Guests
+              </label>
+              <textarea
+                rows={2}
+                value={suspendReason}
+                onChange={(e) => setSuspendReason(e.target.value)}
+                placeholder="Reason (e.g. Weekly settlement overdue)"
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+              />
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setSuspendTarget(null)}
@@ -1200,44 +1304,64 @@ export default function TapServePage() {
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Log TapServe Order to Ledger
             </h3>
-            <select
-              value={orderForm.property_id}
-              onChange={(e) => setOrderForm((f) => ({ ...f, property_id: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            >
-              {data.properties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.commission_rate}%)
-                </option>
-              ))}
-            </select>
-            <input
-              required
-              placeholder="Order Reference (e.g. ORD-AM-9045)"
-              value={orderForm.order_ref}
-              onChange={(e) => setOrderForm((f) => ({ ...f, order_ref: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Select Property
+              </label>
+              <select
+                value={orderForm.property_id}
+                onChange={(e) => setOrderForm((f) => ({ ...f, property_id: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
+              >
+                {data.properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.commission_rate}%)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Order Reference ID
+              </label>
               <input
                 required
-                type="number"
-                min="1"
-                placeholder="Order Total (₹)"
-                value={orderForm.base_total}
-                onChange={(e) => setOrderForm((f) => ({ ...f, base_total: e.target.value }))}
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                placeholder="e.g. ORD-AM-9045"
+                value={orderForm.order_ref}
+                onChange={(e) => setOrderForm((f) => ({ ...f, order_ref: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm font-mono"
               />
-              <select
-                value={orderForm.payment_mode}
-                onChange={(e) =>
-                  setOrderForm((f) => ({ ...f, payment_mode: e.target.value as "upi" | "cash" }))
-                }
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-              >
-                <option value="upi">UPI</option>
-                <option value="cash">Cash</option>
-              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Order Subtotal (₹)
+                </label>
+                <input
+                  required
+                  type="number"
+                  min="1"
+                  placeholder="e.g. 2500"
+                  value={orderForm.base_total}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, base_total: e.target.value }))}
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Payment Mode
+                </label>
+                <select
+                  value={orderForm.payment_mode}
+                  onChange={(e) =>
+                    setOrderForm((f) => ({ ...f, payment_mode: e.target.value as "upi" | "cash" }))
+                  }
+                  className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
+                >
+                  <option value="upi">UPI</option>
+                  <option value="cash">Cash</option>
+                </select>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { CheckCircle2, Plus, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { TeamMember, TeamTask, VerticalType } from "@/types/vault";
 
 const MEMBERS: TeamMember[] = ["Tarun Singh", "Anirudh Singh", "Krishna Lodhi"];
@@ -138,6 +139,11 @@ export default function TeamApprovalsPage() {
                       <span className="font-bold text-[#6E142C]">{task.assignee}</span>
                       <span className="text-[#6B5A60]">Due {task.due_date}</span>
                     </div>
+                    <p className="text-[10px] text-[#8B1E3F] font-semibold">
+                      {task.approved_at
+                        ? `Approved: ${formatIstRelativeAndExact(task.approved_at)}`
+                        : `Assigned: ${formatIstRelativeAndExact(task.created_at)}`}
+                    </p>
 
                     <div className="flex items-center justify-between gap-2">
                       <select
@@ -179,57 +185,82 @@ export default function TeamApprovalsPage() {
             className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-[#FDE2E7] space-y-3"
           >
             <h3 className="text-base font-extrabold text-[#6E142C]">Assign Team Deliverable</h3>
-            <input
-              required
-              placeholder="Task Title"
-              value={form.title}
-              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
-            <textarea
-              rows={2}
-              placeholder="Deliverable details..."
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={form.assignee}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, assignee: e.target.value as TeamMember }))
-                }
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-              >
-                {MEMBERS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={form.vertical}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    vertical: e.target.value as VerticalType | "internal",
-                  }))
-                }
-                className="rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-              >
-                <option value="webcraft">WebCraft</option>
-                <option value="brandboost">BrandBoost</option>
-                <option value="tapserve">TapServe</option>
-                <option value="internal">Internal</option>
-              </select>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Deliverable / Task Title
+              </label>
+              <input
+                required
+                placeholder="e.g. Edit 6 Bridal Reels"
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+              />
             </div>
-            <input
-              required
-              type="date"
-              value={form.due_date}
-              onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))}
-              className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
-            />
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Task Brief &amp; Notes
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Deliverable details..."
+                value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Assign To Teammate
+                </label>
+                <select
+                  value={form.assignee}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, assignee: e.target.value as TeamMember }))
+                  }
+                  className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
+                >
+                  {MEMBERS.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Agency Vertical
+                </label>
+                <select
+                  value={form.vertical}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      vertical: e.target.value as VerticalType | "internal",
+                    }))
+                  }
+                  className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
+                >
+                  <option value="webcraft">WebCraft</option>
+                  <option value="brandboost">BrandBoost</option>
+                  <option value="tapserve">TapServe</option>
+                  <option value="internal">Internal</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                Target Due Date
+              </label>
+              <input
+                required
+                type="date"
+                value={form.due_date}
+                onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))}
+                className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+              />
+            </div>
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#4A3B40]">
               <input
                 type="checkbox"

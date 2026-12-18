@@ -78,11 +78,30 @@ export const reportExportAuditSchema = z.object({
   row_count: z.coerce.number().int().min(0).max(100000).default(0),
 });
 
+export const clientPlanSchema = z.object({
+  plan_name: z.string().min(1).max(160),
+  description: z.string().max(400).default(""),
+  qty: z.coerce.number().positive().max(10000).default(1),
+  unit_price: z.coerce.number().min(0).max(10000000),
+});
+
+export const paymentTransactionSchema = z.object({
+  date: z.string().min(8).max(30),
+  method: z.string().min(2).max(120),
+  utr_ref: z.string().max(120).default(""),
+  amount: z.coerce.number().positive().max(10000000),
+  status: z.enum(["SUCCESS", "PENDING"]).default("SUCCESS"),
+});
+
 export const createWebCraftSchema = z.object({
   client_name: z.string().min(2).max(120),
   business_name: z.string().min(2).max(160),
+  phone: z.string().max(30).optional().nullable(),
+  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  lead_id: z.string().max(60).optional().nullable(),
   domain: z.string().min(3).max(160),
   tech_stack: z.string().min(2).max(160).default("Next.js + Tailwind + Supabase"),
+  plans: z.array(clientPlanSchema).optional(),
   project_value: z.coerce.number().min(0).max(10000000),
   paid_amount: z.coerce.number().min(0).max(10000000).default(0),
   renewal_date: z.string().min(8).max(30),
@@ -92,15 +111,29 @@ export const createWebCraftSchema = z.object({
 
 export const updateWebCraftSchema = z.object({
   id: z.string().min(1),
+  client_name: z.string().min(2).max(120).optional(),
+  business_name: z.string().min(2).max(160).optional(),
+  phone: z.string().max(30).optional().nullable(),
+  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  lead_id: z.string().max(60).optional().nullable(),
+  domain: z.string().min(3).max(160).optional(),
+  tech_stack: z.string().min(2).max(160).optional(),
+  plans: z.array(clientPlanSchema).optional(),
+  project_value: z.coerce.number().min(0).max(10000000).optional(),
   paid_amount: z.coerce.number().min(0).max(10000000).optional(),
   hosting_status: z.enum(["healthy", "expiring_soon", "overdue", "suspended"]).optional(),
   status: z.enum(["active", "maintenance", "completed", "paused"]).optional(),
   renewal_date: z.string().min(8).max(30).optional(),
+  add_payment: paymentTransactionSchema.optional(),
 });
 
 export const createBrandBoostSchema = z.object({
   client_name: z.string().min(2).max(120),
   business_name: z.string().min(2).max(160),
+  phone: z.string().max(30).optional().nullable(),
+  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  lead_id: z.string().max(60).optional().nullable(),
+  plans: z.array(clientPlanSchema).optional(),
   monthly_retainer: z.coerce.number().min(0).max(5000000),
   meta_ad_spend: z.coerce.number().min(0).max(10000000).default(0),
   google_ad_spend: z.coerce.number().min(0).max(10000000).default(0),
@@ -113,6 +146,12 @@ export const createBrandBoostSchema = z.object({
 
 export const updateBrandBoostSchema = z.object({
   id: z.string().min(1),
+  client_name: z.string().min(2).max(120).optional(),
+  business_name: z.string().min(2).max(160).optional(),
+  phone: z.string().max(30).optional().nullable(),
+  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  lead_id: z.string().max(60).optional().nullable(),
+  plans: z.array(clientPlanSchema).optional(),
   monthly_retainer: z.coerce.number().min(0).max(5000000).optional(),
   meta_ad_spend: z.coerce.number().min(0).max(10000000).optional(),
   google_ad_spend: z.coerce.number().min(0).max(10000000).optional(),
@@ -121,6 +160,7 @@ export const updateBrandBoostSchema = z.object({
   roas: z.coerce.number().min(0).max(100).optional(),
   status: z.enum(["active", "onboarding", "paused"]).optional(),
   campaign_notes: z.string().max(1500).optional(),
+  add_payment: paymentTransactionSchema.optional(),
 });
 
 export const createInvoiceSchema = z.object({
@@ -130,15 +170,19 @@ export const createInvoiceSchema = z.object({
   client_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
   client_phone: z.string().max(30).optional().nullable(),
   client_address: z.string().max(300).optional().nullable(),
+  lead_id: z.string().max(60).optional().nullable(),
+  invoice_date: z.string().min(8).max(30).optional(),
   items: z
     .array(
       z.object({
-        description: z.string().min(1).max(200),
+        service: z.string().max(160).optional(),
+        description: z.string().min(1).max(300),
         qty: z.coerce.number().positive().max(10000),
         rate: z.coerce.number().min(0).max(10000000),
       })
     )
     .min(1),
+  payments: z.array(paymentTransactionSchema).optional(),
   discount_amount: z.coerce.number().min(0).max(10000000).default(0),
   gst_rate: z.coerce.number().min(0).max(28).default(0),
   payment_status: z.enum(["unpaid", "partial", "paid", "overdue"]).default("unpaid"),
@@ -150,6 +194,46 @@ export const updateInvoiceSchema = z.object({
   id: z.string().min(1),
   payment_status: z.enum(["unpaid", "partial", "paid", "overdue"]).optional(),
   notes: z.string().max(1000).optional(),
+  add_payment: paymentTransactionSchema.optional(),
+});
+
+export const sendInvoiceEmailSchema = z.object({
+  to_email: z.string().email().max(150),
+  invoice_number: z.string().min(2).max(80),
+  invoice_date: z.string().min(4).max(30),
+  due_date: z.string().min(4).max(30),
+  client_name: z.string().min(1).max(120),
+  business_name: z.string().min(1).max(160),
+  client_phone: z.string().max(30).optional().nullable(),
+  lead_id: z.string().max(60).optional().nullable(),
+  items: z
+    .array(
+      z.object({
+        service: z.string().optional(),
+        description: z.string(),
+        qty: z.coerce.number(),
+        rate: z.coerce.number(),
+        amount: z.coerce.number(),
+      })
+    )
+    .min(1),
+  payments: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        date: z.string(),
+        method: z.string(),
+        utr_ref: z.string(),
+        amount: z.coerce.number(),
+        status: z.enum(["SUCCESS", "PENDING"]),
+      })
+    )
+    .default([]),
+  subtotal: z.coerce.number(),
+  gst_rate: z.coerce.number().default(0),
+  gst_amount: z.coerce.number().default(0),
+  total_amount: z.coerce.number(),
+  reminder_only: z.boolean().default(false),
 });
 
 export const createAgreementSchema = z.object({

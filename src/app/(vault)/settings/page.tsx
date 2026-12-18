@@ -41,7 +41,7 @@ export default function SettingsPage() {
     default_upi_vpa: "tarun.8240@ptyes",
     invoice_prefix: "TK-INV-2026-",
     agreement_prefix: "TK-AGR-2026-",
-    default_gst_rate: "18",
+    default_gst_rate: "0",
     alert_chime_enabled: true,
     alert_tone: "soft-chime" as AlertTone,
     push_notifications_enabled: true,
@@ -349,17 +349,18 @@ export default function SettingsPage() {
                       <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
                         Default GST %
                       </label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="28"
-                        step="0.5"
+                      <select
                         value={form.default_gst_rate}
                         onChange={(e) =>
                           setForm((f) => ({ ...f, default_gst_rate: e.target.value }))
                         }
                         className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-bold"
-                      />
+                      >
+                        <option value="0">0% (Exempt / Non-GST)</option>
+                        <option value="5">5% GST</option>
+                        <option value="12">12% GST</option>
+                        <option value="18">18% GST</option>
+                      </select>
                     </div>
                   </div>
 

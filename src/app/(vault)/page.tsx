@@ -11,6 +11,7 @@ import {
   Link2,
   Megaphone,
   Plus,
+  RefreshCw,
   ShieldAlert,
   TrendingUp,
   Users,
@@ -31,11 +32,12 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
+import { formatIstRelativeAndExact, formatIstSyncTime } from "@/lib/istTime";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 export default function OverviewDashboardPage() {
-  const { data, loading, refreshData, notify } = useVault();
+  const { data, loading, syncing, lastSyncedAt, refreshData, notify } = useVault();
   const [chartsReady, setChartsReady] = useState(false);
   const [newLinkOpen, setNewLinkOpen] = useState(false);
   const [linkForm, setLinkForm] = useState({
@@ -163,6 +165,24 @@ export default function OverviewDashboardPage() {
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Live Sync Status Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] px-4 py-2.5">
+            <span className="text-xs font-semibold text-[#5E4A51]">
+              Last synced:{" "}
+              <strong className="font-mono text-[#6E142C]">
+                {lastSyncedAt ? formatIstSyncTime(lastSyncedAt) : "Syncing..."}
+              </strong>
+            </span>
+            <button
+              onClick={() => refreshData()}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] hover:bg-[#FDE2E7]/60 px-3 py-1.5 text-xs font-bold text-[#8B1E3F] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              <span>{syncing ? "Syncing..." : "Refresh"}</span>
+            </button>
+          </div>
+
           {/* Top KPI Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="glass-card rounded-2xl p-4">
@@ -462,6 +482,9 @@ export default function OverviewDashboardPage() {
                       {msg.sender_name}
                     </p>
                     <p className="text-[11px] text-[#6B5A60] truncate">{msg.subject}</p>
+                    <p className="text-[10px] text-[#8B1E3F] font-semibold mt-1">
+                      {formatIstRelativeAndExact(msg.created_at)}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -566,14 +589,19 @@ export default function OverviewDashboardPage() {
                     Manage Team
                   </Link>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {data.team_tasks.slice(0, 3).map((t) => (
-                    <div key={t.id} className="flex items-center justify-between text-xs">
-                      <span className="truncate text-[#4A3B40]">
-                        <strong className="text-[#1F171A]">{t.assignee.split(" ")[0]}:</strong>{" "}
-                        {t.title}
-                      </span>
-                      <span className="shrink-0 ml-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF1F3] text-[#8B1E3F]">
+                    <div key={t.id} className="flex items-center justify-between text-xs gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[#4A3B40]">
+                          <strong className="text-[#1F171A]">{t.assignee.split(" ")[0]}:</strong>{" "}
+                          {t.title}
+                        </p>
+                        <p className="text-[10px] text-[#6B5A60]">
+                          {formatIstRelativeAndExact(t.approved_at || t.created_at)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF1F3] text-[#8B1E3F]">
                         {t.needs_approval ? "APPROVAL" : t.status.toUpperCase()}
                       </span>
                     </div>

@@ -7,6 +7,23 @@ export type AlertTone = "soft-chime" | "crisp-bell" | "alert-ping";
 export type QrSourceType = "room" | "table";
 export type DeviceType = "mobile" | "tablet" | "desktop";
 
+export interface ClientPlan {
+  plan_name: string;
+  description: string;
+  qty: number;
+  unit_price: number;
+  amount: number;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  date: string;
+  method: string;
+  utr_ref: string;
+  amount: number;
+  status: "SUCCESS" | "PENDING";
+}
+
 export interface AppSettings {
   id: string;
   global_commission_rate: number;
@@ -73,8 +90,13 @@ export interface WebCraftClient {
   id: string;
   client_name: string;
   business_name: string;
+  phone: string | null;
+  email: string | null;
+  lead_id: string | null;
   domain: string;
   tech_stack: string;
+  plans: ClientPlan[];
+  payments: PaymentTransaction[];
   project_value: number;
   paid_amount: number;
   renewal_date: string;
@@ -87,6 +109,11 @@ export interface BrandBoostClient {
   id: string;
   client_name: string;
   business_name: string;
+  phone: string | null;
+  email: string | null;
+  lead_id: string | null;
+  plans: ClientPlan[];
+  payments: PaymentTransaction[];
   monthly_retainer: number;
   meta_ad_spend: number;
   google_ad_spend: number;
@@ -99,6 +126,7 @@ export interface BrandBoostClient {
 }
 
 export interface InvoiceLineItem {
+  service?: string;
   description: string;
   qty: number;
   rate: number;
@@ -114,7 +142,10 @@ export interface Invoice {
   client_email: string | null;
   client_phone: string | null;
   client_address: string | null;
+  lead_id: string | null;
+  invoice_date: string;
   items: InvoiceLineItem[];
+  payments: PaymentTransaction[];
   subtotal: number;
   discount_amount: number;
   gst_rate: number;

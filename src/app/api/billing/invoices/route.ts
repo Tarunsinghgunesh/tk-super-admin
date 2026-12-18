@@ -6,7 +6,7 @@ import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeEmail, sanitizeOptionalText, sanitizeText } from "@/lib/sanitize";
 import { createInvoiceSchema, updateInvoiceSchema } from "@/lib/validation";
-import { Invoice } from "@/types/vault";
+import { Invoice, PaymentTransaction } from "@/types/vault";
 
 export async function POST(req: Request) {
   const auth = await requireFounderSession();
@@ -31,18 +31,41 @@ export async function POST(req: Request) {
   const items = d.items.map((item) => {
     const amount = Number((item.qty * item.rate).toFixed(2));
     return {
-      description: sanitizeText(item.description, 200),
+      service: item.service ? sanitizeText(item.service, 160) : undefined,
+      description: sanitizeText(item.description, 300),
       qty: item.qty,
       rate: item.rate,
       amount,
     };
   });
 
+  const payments: PaymentTransaction[] = (d.payments || []).map((p) => ({
+    id: crypto.randomUUID(),
+    date: sanitizeText(p.date, 30),
+    method: sanitizeText(p.method, 120),
+    utr_ref: sanitizeText(p.utr_ref || "N/A", 120),
+    amount: p.amount,
+    status: p.status,
+  }));
+
   const subtotal = Number(items.reduce((s, i) => s + i.amount, 0).toFixed(2));
   const discount = Math.min(d.discount_amount, subtotal);
   const taxable = Math.max(0, subtotal - discount);
   const gstAmount = Number(((taxable * d.gst_rate) / 100).toFixed(2));
   const totalAmount = Number((taxable + gstAmount).toFixed(2));
+  const invoiceDate = sanitizeText(d.invoice_date || new Date().toISOString().slice(0, 10), 30);
+
+  const paidFromTx = payments
+    .filter((p) => p.status === "SUCCESS")
+    .reduce((s, p) => s + Number(p.amount), 0);
+  const derivedStatus: Invoice["payment_status"] =
+    payments.length > 0
+      ? paidFromTx >= totalAmount && totalAmount > 0
+        ? "paid"
+        : paidFromTx > 0
+          ? "partial"
+          : d.payment_status
+      : d.payment_status;
 
   const created = await mutateLocalOrSupabase(
     async (sb) => {
@@ -61,13 +84,16 @@ export async function POST(req: Request) {
         client_email: d.client_email ? sanitizeEmail(d.client_email) : null,
         client_phone: sanitizeOptionalText(d.client_phone, 30),
         client_address: sanitizeOptionalText(d.client_address, 300),
+        lead_id: sanitizeOptionalText(d.lead_id, 60),
+        invoice_date: invoiceDate,
         items,
+        payments,
         subtotal,
         discount_amount: discount,
         gst_rate: d.gst_rate,
         gst_amount: gstAmount,
         total_amount: totalAmount,
-        payment_status: d.payment_status,
+        payment_status: derivedStatus,
         due_date: sanitizeText(d.due_date, 30),
         notes: sanitizeText(d.notes, 1000),
       };
@@ -88,13 +114,16 @@ export async function POST(req: Request) {
         client_email: d.client_email ? sanitizeEmail(d.client_email) : null,
         client_phone: sanitizeOptionalText(d.client_phone, 30),
         client_address: sanitizeOptionalText(d.client_address, 300),
+        lead_id: sanitizeOptionalText(d.lead_id, 60),
+        invoice_date: invoiceDate,
         items,
+        payments,
         subtotal,
         discount_amount: discount,
         gst_rate: d.gst_rate,
         gst_amount: gstAmount,
         total_amount: totalAmount,
-        payment_status: d.payment_status,
+        payment_status: derivedStatus,
         due_date: sanitizeText(d.due_date, 30),
         notes: sanitizeText(d.notes, 1000),
         created_at: new Date().toISOString(),
@@ -139,13 +168,34 @@ export async function PATCH(req: Request) {
   }
 
   const d = parsed.data;
+  const newPayment: PaymentTransaction | null = d.add_payment
+    ? {
+        id: crypto.randomUUID(),
+        date: sanitizeText(d.add_payment.date, 30),
+        method: sanitizeText(d.add_payment.method, 120),
+        utr_ref: sanitizeText(d.add_payment.utr_ref || "N/A", 120),
+        amount: d.add_payment.amount,
+        status: d.add_payment.status,
+      }
+    : null;
+
   const result = await mutateLocalOrSupabase(
     async (sb) => {
       const { data: before } = await sb.from("invoices").select("*").eq("id", d.id).single();
       if (!before) return null;
+      const invBefore = before as Invoice;
       const patch: Partial<Invoice> = {};
       if (d.payment_status !== undefined) patch.payment_status = d.payment_status;
       if (d.notes !== undefined) patch.notes = sanitizeText(d.notes, 1000);
+      if (newPayment) {
+        const nextPayments = [...(Array.isArray(invBefore.payments) ? invBefore.payments : []), newPayment];
+        patch.payments = nextPayments;
+        const paidSum = nextPayments
+          .filter((p) => p.status === "SUCCESS")
+          .reduce((s, p) => s + Number(p.amount), 0);
+        patch.payment_status =
+          paidSum >= invBefore.total_amount ? "paid" : paidSum > 0 ? "partial" : "unpaid";
+      }
       const { data: after, error } = await sb
         .from("invoices")
         .update(patch)
@@ -153,7 +203,7 @@ export async function PATCH(req: Request) {
         .select()
         .single();
       if (error || !after) return null;
-      return { before: before as Invoice, after: after as Invoice };
+      return { before: invBefore, after: after as Invoice };
     },
     (db) => {
       const row = db.invoices.find((i) => i.id === d.id);
@@ -161,6 +211,14 @@ export async function PATCH(req: Request) {
       const before = { ...row };
       if (d.payment_status !== undefined) row.payment_status = d.payment_status;
       if (d.notes !== undefined) row.notes = sanitizeText(d.notes, 1000);
+      if (newPayment) {
+        row.payments = [...(row.payments || []), newPayment];
+        const paidSum = row.payments
+          .filter((p) => p.status === "SUCCESS")
+          .reduce((s, p) => s + Number(p.amount), 0);
+        row.payment_status =
+          paidSum >= row.total_amount ? "paid" : paidSum > 0 ? "partial" : "unpaid";
+      }
       return { before, after: row };
     }
   );
@@ -171,10 +229,12 @@ export async function PATCH(req: Request) {
 
   await recordAuditLog({
     actor: auth.session.name,
-    action: "INVOICE_UPDATED",
+    action: newPayment ? "INVOICE_PAYMENT_RECORDED" : "INVOICE_UPDATED",
     target: `${result.after.invoice_number} (${result.after.business_name})`,
     old_value: result.before.payment_status,
-    new_value: result.after.payment_status,
+    new_value: newPayment
+      ? `₹${newPayment.amount} (${newPayment.utr_ref}) -> ${result.after.payment_status}`
+      : result.after.payment_status,
     ip_address: getClientIp(req.headers),
   });
 

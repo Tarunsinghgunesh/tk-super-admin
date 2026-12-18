@@ -64,14 +64,44 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     table_range: p.table_range || "T01-T06",
   }));
 
+  const normalizedWebcraft: WebCraftClient[] = (
+    rawDb.webcraft_clients ?? seed.webcraft_clients
+  ).map((w) => ({
+    ...w,
+    phone: w.phone ?? null,
+    email: w.email ?? null,
+    lead_id: w.lead_id ?? null,
+    plans: Array.isArray(w.plans) ? w.plans : [],
+    payments: Array.isArray(w.payments) ? w.payments : [],
+  }));
+
+  const normalizedBrandboost: BrandBoostClient[] = (
+    rawDb.brandboost_clients ?? seed.brandboost_clients
+  ).map((b) => ({
+    ...b,
+    phone: b.phone ?? null,
+    email: b.email ?? null,
+    lead_id: b.lead_id ?? null,
+    plans: Array.isArray(b.plans) ? b.plans : [],
+    payments: Array.isArray(b.payments) ? b.payments : [],
+  }));
+
+  const normalizedInvoices: Invoice[] = (rawDb.invoices ?? seed.invoices).map((inv) => ({
+    ...inv,
+    lead_id: inv.lead_id ?? null,
+    invoice_date: inv.invoice_date || inv.created_at?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+    items: Array.isArray(inv.items) ? inv.items : [],
+    payments: Array.isArray(inv.payments) ? inv.payments : [],
+  }));
+
   return {
     settings: mergedSettings,
     properties: normalizedProperties,
     tapserve_ledger: rawDb.tapserve_ledger ?? seed.tapserve_ledger,
     qr_scans: rawDb.qr_scans ?? seed.qr_scans,
-    webcraft_clients: rawDb.webcraft_clients ?? seed.webcraft_clients,
-    brandboost_clients: rawDb.brandboost_clients ?? seed.brandboost_clients,
-    invoices: rawDb.invoices ?? seed.invoices,
+    webcraft_clients: normalizedWebcraft,
+    brandboost_clients: normalizedBrandboost,
+    invoices: normalizedInvoices,
     agreements: rawDb.agreements ?? seed.agreements,
     inbox_messages: rawDb.inbox_messages ?? seed.inbox_messages,
     team_tasks: rawDb.team_tasks ?? seed.team_tasks,
