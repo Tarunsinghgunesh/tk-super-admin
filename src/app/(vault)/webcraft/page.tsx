@@ -10,16 +10,17 @@ import {
   Pencil,
   Plus,
   Printer,
-  Trash2,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ClientCommunicationActions } from "@/components/ClientCommunicationActions";
+import { ComboPlanRows } from "@/components/ComboPlanRows";
 import { InvoiceDocument } from "@/components/InvoiceDocument";
 import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { webcraftToInvoice } from "@/lib/messaging";
+import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { WebCraftClient } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -46,10 +47,10 @@ export default function WebCraftPage() {
     tech_stack: "Next.js 15 + Tailwind + Supabase",
     plans: [
       {
-        plan_name: "WebCraft Custom Website",
-        description: "Responsive Next.js website, SEO setup & hosting integration",
+        plan_name: SERVICE_CATALOG[6].plan_name,
+        description: SERVICE_CATALOG[6].description,
         qty: 1,
-        unit_price: 25000,
+        unit_price: SERVICE_CATALOG[6].default_unit_price,
       },
     ],
     paid_amount: "0",
@@ -627,113 +628,12 @@ export default function WebCraftPage() {
             </div>
 
             {/* Multi-Plan / Combo Packages Builder */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#6E142C]">
-                  Combo Plans &amp; Packages (Total Deal Value: {formatINR(computedTotalDeal)})
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      plans: [...f.plans, { plan_name: "", description: "", qty: 1, unit_price: 0 }],
-                    }))
-                  }
-                  className="text-xs font-bold text-[#8B1E3F]"
-                >
-                  + Add Plan
-                </button>
-              </div>
-              {form.plans.map((p, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl bg-[#FFF1F3]/60 border border-[#FDE2E7] p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
-                >
-                  <div className="sm:col-span-4">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Plan Name
-                    </label>
-                    <input
-                      required
-                      placeholder="e.g. WebCraft Website"
-                      value={p.plan_name}
-                      onChange={(e) => {
-                        const next = [...form.plans];
-                        next[idx] = { ...next[idx], plan_name: e.target.value };
-                        setForm((f) => ({ ...f, plans: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Description
-                    </label>
-                    <input
-                      placeholder="Scope / deliverables"
-                      value={p.description}
-                      onChange={(e) => {
-                        const next = [...form.plans];
-                        next[idx] = { ...next[idx], description: e.target.value };
-                        setForm((f) => ({ ...f, plans: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-1">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Qty
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      value={p.qty}
-                      onChange={(e) => {
-                        const next = [...form.plans];
-                        next[idx] = { ...next[idx], qty: Number(e.target.value) };
-                        setForm((f) => ({ ...f, plans: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Unit Price (₹)
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      min="0"
-                      value={p.unit_price}
-                      onChange={(e) => {
-                        const next = [...form.plans];
-                        next[idx] = { ...next[idx], unit_price: Number(e.target.value) };
-                        setForm((f) => ({ ...f, plans: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2 py-1.5 text-xs font-bold"
-                    />
-                  </div>
-                  <div className="sm:col-span-1 flex justify-end">
-                    {form.plans.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setForm((f) => ({
-                            ...f,
-                            plans: f.plans.filter((_, i) => i !== idx),
-                          }))
-                        }
-                        className="p-1.5 text-[#8B1E3F]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <ComboPlanRows
+              title="Combo Plans & Packages"
+              defaultVertical="webcraft"
+              plans={form.plans}
+              onChange={(plans) => setForm((f) => ({ ...f, plans }))}
+            />
 
             {!editingClient && (
               <div>

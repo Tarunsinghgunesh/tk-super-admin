@@ -6,7 +6,24 @@ import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeEmail, sanitizeOptionalText, sanitizeText, sanitizeUrl } from "@/lib/sanitize";
 import { createPropertySchema, updatePropertySchema } from "@/lib/validation";
-import { Property } from "@/types/vault";
+import { ClientPlan, Property } from "@/types/vault";
+
+function normalizePlans(
+  raw?: Array<{ plan_name: string; description: string; qty: number; unit_price: number }>
+): ClientPlan[] {
+  if (!raw || raw.length === 0) return [];
+  return raw.map((p) => {
+    const qty = Number(p.qty || 1);
+    const unit_price = Number(p.unit_price || 0);
+    return {
+      plan_name: sanitizeText(p.plan_name, 160),
+      description: sanitizeText(p.description || "", 400),
+      qty,
+      unit_price,
+      amount: Number((qty * unit_price).toFixed(2)),
+    };
+  });
+}
 
 export async function GET() {
   const auth = await requireFounderSession();
@@ -68,6 +85,7 @@ export async function POST(req: Request) {
         base_url: input.base_url ? sanitizeUrl(input.base_url) : "https://tapserve.tkwebsolutions.in",
         room_range: sanitizeText(input.room_range || "101-110", 80),
         table_range: sanitizeText(input.table_range || "T01-T06", 80),
+        plans: normalizePlans(input.plans),
         created_at: new Date().toISOString(),
       };
       const { data, error } = await sb.from("properties").insert(row).select().single();
@@ -92,6 +110,7 @@ export async function POST(req: Request) {
         base_url: input.base_url ? sanitizeUrl(input.base_url) : "https://tapserve.tkwebsolutions.in",
         room_range: sanitizeText(input.room_range || "101-110", 80),
         table_range: sanitizeText(input.table_range || "T01-T06", 80),
+        plans: normalizePlans(input.plans),
         created_at: new Date().toISOString(),
       };
       db.properties.unshift(row);
@@ -170,6 +189,7 @@ export async function PATCH(req: Request) {
       if (input.base_url !== undefined) patch.base_url = sanitizeUrl(input.base_url);
       if (input.room_range !== undefined) patch.room_range = sanitizeText(input.room_range, 80);
       if (input.table_range !== undefined) patch.table_range = sanitizeText(input.table_range, 80);
+      if (input.plans !== undefined) patch.plans = normalizePlans(input.plans);
 
       const { data: updated, error: updErr } = await sb
         .from("properties")
@@ -206,6 +226,7 @@ export async function PATCH(req: Request) {
       if (input.base_url !== undefined) next.base_url = sanitizeUrl(input.base_url);
       if (input.room_range !== undefined) next.room_range = sanitizeText(input.room_range, 80);
       if (input.table_range !== undefined) next.table_range = sanitizeText(input.table_range, 80);
+      if (input.plans !== undefined) next.plans = normalizePlans(input.plans);
 
       db.properties[idx] = next;
       return { before, after: next };

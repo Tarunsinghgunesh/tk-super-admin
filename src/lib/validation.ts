@@ -18,6 +18,16 @@ export const createPropertySchema = z.object({
   base_url: z.string().url().max(300).optional(),
   room_range: z.string().max(80).optional(),
   table_range: z.string().max(80).optional(),
+  plans: z
+    .array(
+      z.object({
+        plan_name: z.string().min(1).max(160),
+        description: z.string().max(400).default(""),
+        qty: z.coerce.number().positive().max(10000).default(1),
+        unit_price: z.coerce.number().min(0).max(10000000),
+      })
+    )
+    .optional(),
 });
 
 export const updatePropertySchema = z.object({
@@ -31,6 +41,16 @@ export const updatePropertySchema = z.object({
   base_url: z.string().url().max(300).optional(),
   room_range: z.string().max(80).optional(),
   table_range: z.string().max(80).optional(),
+  plans: z
+    .array(
+      z.object({
+        plan_name: z.string().min(1).max(160),
+        description: z.string().max(400).default(""),
+        qty: z.coerce.number().positive().max(10000).default(1),
+        unit_price: z.coerce.number().min(0).max(10000000),
+      })
+    )
+    .optional(),
 });
 
 export const globalCommissionSchema = z.object({

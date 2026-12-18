@@ -29,6 +29,7 @@ import {
 } from "recharts";
 import { AppShell } from "@/components/AppShell";
 import { ClientCommunicationActions } from "@/components/ClientCommunicationActions";
+import { ComboPlanRows, EditablePlanRow } from "@/components/ComboPlanRows";
 import { TapServeQrModal } from "@/components/TapServeQrModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
@@ -72,6 +73,14 @@ export default function TapServePage() {
     room_range: "101-110",
     table_range: "T01-T06",
   });
+  const [onboardPlans, setOnboardPlans] = useState<EditablePlanRow[]>([
+    {
+      plan_name: "TapServe Hotel / Resort Plan",
+      description: "Room & Table Ordering + Concierge Requests + Running Folio & KDS",
+      qty: 1,
+      unit_price: 7500,
+    },
+  ]);
 
   const [orderForm, setOrderForm] = useState({
     property_id: "",
@@ -245,6 +254,7 @@ export default function TapServePage() {
       body: JSON.stringify({
         ...onboardForm,
         commission_rate: Number(onboardForm.commission_rate),
+        plans: onboardPlans,
       }),
     });
     const json = await res.json();
@@ -648,6 +658,18 @@ export default function TapServePage() {
                         <p className="text-xs font-semibold text-[#8B1E3F] mt-1">
                           Reason: {prop.suspension_reason}
                         </p>
+                      )}
+                      {prop.plans && prop.plans.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {prop.plans.map((pl, idx) => (
+                            <span
+                              key={idx}
+                              className="rounded-md bg-[#FFF1F3] border border-[#F3C6D0] px-2 py-0.5 text-[10px] font-bold text-[#6E142C]"
+                            >
+                              {pl.plan_name} ({formatINR(pl.amount)})
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
 
@@ -1111,7 +1133,7 @@ export default function TapServePage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F171A]/35 backdrop-blur-sm p-4 overflow-y-auto">
           <form
             onSubmit={handleOnboard}
-            className="w-full max-w-md bg-white rounded-3xl p-6 shadow-2xl border border-[#FDE2E7] space-y-3 my-8"
+            className="w-full max-w-2xl bg-white rounded-3xl p-6 shadow-2xl border border-[#FDE2E7] space-y-3 my-8"
           >
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Onboard New TapServe Property
@@ -1233,6 +1255,13 @@ export default function TapServePage() {
                 className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
               />
             </div>
+            <ComboPlanRows
+              title="TapServe Setup & Add-on Services"
+              defaultVertical="tapserve"
+              allowEmpty
+              plans={onboardPlans}
+              onChange={setOnboardPlans}
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

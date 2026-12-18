@@ -62,6 +62,7 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     base_url: p.base_url || "https://tapserve.tkwebsolutions.in",
     room_range: p.room_range || "101-110",
     table_range: p.table_range || "T01-T06",
+    plans: Array.isArray(p.plans) ? p.plans : [],
   }));
 
   const normalizedWebcraft: WebCraftClient[] = (

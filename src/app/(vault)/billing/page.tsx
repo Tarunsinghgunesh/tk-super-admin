@@ -8,15 +8,16 @@ import {
   IndianRupee,
   Plus,
   Printer,
-  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ClientCommunicationActions } from "@/components/ClientCommunicationActions";
+import { ComboPlanRows } from "@/components/ComboPlanRows";
 import { InvoiceDocument } from "@/components/InvoiceDocument";
 import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { computeInvoiceTotals } from "@/lib/messaging";
+import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { Agreement, Invoice, VerticalType } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -43,10 +44,10 @@ function BillingStudioInner() {
     invoice_date: new Date().toISOString().slice(0, 10),
     items: [
       {
-        service: "Meta Ads (Facebook & Instagram)",
-        description: "Setup, Management & Weekly Reporting",
+        service: SERVICE_CATALOG[3].plan_name,
+        description: SERVICE_CATALOG[3].description,
         qty: 1,
-        rate: 3500,
+        rate: SERVICE_CATALOG[3].default_unit_price,
       },
     ],
     discount_amount: 0,
@@ -759,114 +760,27 @@ function BillingStudioInner() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#6E142C]">
-                  Service Line Items / Combo Plans
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setInvForm((f) => ({
-                      ...f,
-                      items: [...f.items, { service: "", description: "", qty: 1, rate: 0 }],
-                    }))
-                  }
-                  className="text-xs font-bold text-[#8B1E3F]"
-                >
-                  + Add Service Plan
-                </button>
-              </div>
-              {invForm.items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl bg-[#FFF1F3]/60 border border-[#FDE2E7] p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
-                >
-                  <div className="sm:col-span-4">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Service Name
-                    </label>
-                    <input
-                      required
-                      placeholder="e.g. Meta Ads"
-                      value={item.service}
-                      onChange={(e) => {
-                        const next = [...invForm.items];
-                        next[idx] = { ...next[idx], service: e.target.value };
-                        setInvForm((f) => ({ ...f, items: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-4">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Deliverables / Description
-                    </label>
-                    <input
-                      required
-                      placeholder="Deliverables"
-                      value={item.description}
-                      onChange={(e) => {
-                        const next = [...invForm.items];
-                        next[idx] = { ...next[idx], description: e.target.value };
-                        setInvForm((f) => ({ ...f, items: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-1">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Qty
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      min="1"
-                      value={item.qty}
-                      onChange={(e) => {
-                        const next = [...invForm.items];
-                        next[idx] = { ...next[idx], qty: Number(e.target.value) };
-                        setInvForm((f) => ({ ...f, items: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-bold uppercase text-[#6B5A60] mb-0.5">
-                      Unit Price (₹)
-                    </label>
-                    <input
-                      required
-                      type="number"
-                      min="0"
-                      value={item.rate}
-                      onChange={(e) => {
-                        const next = [...invForm.items];
-                        next[idx] = { ...next[idx], rate: Number(e.target.value) };
-                        setInvForm((f) => ({ ...f, items: next }));
-                      }}
-                      className="w-full rounded-lg border border-[#FDE2E7] bg-white px-2 py-1.5 text-xs font-bold"
-                    />
-                  </div>
-                  <div className="sm:col-span-1 flex justify-end">
-                    {invForm.items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setInvForm((f) => ({
-                            ...f,
-                            items: f.items.filter((_, i) => i !== idx),
-                          }))
-                        }
-                        className="p-1.5 text-[#8B1E3F]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+            <ComboPlanRows
+              title="Service Line Items / Combo Plans"
+              defaultVertical={invForm.vertical}
+              plans={invForm.items.map((item) => ({
+                plan_name: item.service || "",
+                description: item.description,
+                qty: item.qty,
+                unit_price: item.rate,
+              }))}
+              onChange={(rows) =>
+                setInvForm((f) => ({
+                  ...f,
+                  items: rows.map((r) => ({
+                    service: r.plan_name,
+                    description: r.description,
+                    qty: r.qty,
+                    rate: r.unit_price,
+                  })),
+                }))
+              }
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>

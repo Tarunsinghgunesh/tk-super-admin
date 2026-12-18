@@ -61,6 +61,7 @@ export interface Property {
   base_url: string;
   room_range: string;
   table_range: string;
+  plans?: ClientPlan[];
   created_at: string;
 }
 

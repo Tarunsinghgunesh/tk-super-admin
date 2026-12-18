@@ -59,12 +59,14 @@ CREATE TABLE IF NOT EXISTS public.properties (
   base_url TEXT NOT NULL DEFAULT 'https://tapserve.tkwebsolutions.in',
   room_range TEXT NOT NULL DEFAULT '101-110',
   table_range TEXT NOT NULL DEFAULT 'T01-T06',
+  plans JSONB NOT NULL DEFAULT '[]'::JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS base_url TEXT NOT NULL DEFAULT 'https://tapserve.tkwebsolutions.in';
 ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS room_range TEXT NOT NULL DEFAULT '101-110';
 ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS table_range TEXT NOT NULL DEFAULT 'T01-T06';
+ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS plans JSONB NOT NULL DEFAULT '[]'::JSONB;
 
 CREATE INDEX IF NOT EXISTS idx_properties_code_sync ON public.properties (property_code, sync_code);
 CREATE INDEX IF NOT EXISTS idx_properties_status ON public.properties (status);
@@ -334,6 +336,8 @@ ALTER TABLE public.brandboost_clients ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE public.brandboost_clients ADD COLUMN IF NOT EXISTS lead_id TEXT;
 ALTER TABLE public.brandboost_clients ADD COLUMN IF NOT EXISTS plans JSONB NOT NULL DEFAULT '[]'::JSONB;
 ALTER TABLE public.brandboost_clients ADD COLUMN IF NOT EXISTS payments JSONB NOT NULL DEFAULT '[]'::JSONB;
+
+ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS plans JSONB NOT NULL DEFAULT '[]'::JSONB;
 
 ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS lead_id TEXT;
 ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS invoice_date DATE NOT NULL DEFAULT CURRENT_DATE;
