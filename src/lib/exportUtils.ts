@@ -25,7 +25,7 @@ function escapeHtml(val: unknown): string {
 }
 
 async function logExportAudit(
-  format: "xlsx" | "pdf" | "png",
+  format: "xlsx" | "pdf" | "png" | "csv",
   audit: ExportAuditMeta
 ): Promise<void> {
   try {
@@ -229,4 +229,36 @@ export async function exportBrandedPdfReport(params: {
 
 export async function logPngExportAudit(audit: ExportAuditMeta): Promise<void> {
   await logExportAudit("png", audit);
+}
+
+export async function exportCsvReport(params: {
+  filename: string;
+  headers: string[];
+  rows: Array<Array<string | number | boolean | null | undefined>>;
+  audit: ExportAuditMeta;
+}): Promise<void> {
+  const escapeCsvCell = (cell: string | number | boolean | null | undefined): string => {
+    const str = cell === null || cell === undefined ? "" : String(cell);
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const lines = [
+    params.headers.map(escapeCsvCell).join(","),
+    ...params.rows.map((r) => r.map(escapeCsvCell).join(",")),
+  ];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+    type: "text/csv;charset=utf-8;",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = params.filename.endsWith(".csv") ? params.filename : `${params.filename}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  await logExportAudit("csv", params.audit);
 }

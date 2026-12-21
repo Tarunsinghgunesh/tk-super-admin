@@ -3,11 +3,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertCircle,
   Building2,
   Check,
   CheckCircle2,
   Copy,
   FileSpreadsheet,
+  Loader2,
   Percent,
   Plus,
   Power,
@@ -35,6 +37,7 @@ import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { tapservePropertyToInvoice } from "@/lib/messaging";
+import { parseApiResponse } from "@/lib/safeFetch";
 import { Property } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
@@ -45,6 +48,10 @@ export default function TapServePage() {
   const [chartsReady, setChartsReady] = useState(false);
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
+  const [onboardSaving, setOnboardSaving] = useState(false);
+  const [onboardError, setOnboardError] = useState<string | null>(null);
+  const [orderSaving, setOrderSaving] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [qrModalProperty, setQrModalProperty] = useState<Property | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<Property | null>(null);
   const [suspendReason, setSuspendReason] = useState("");
@@ -248,69 +255,95 @@ export default function TapServePage() {
 
   async function handleOnboard(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/tapserve/properties", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...onboardForm,
-        commission_rate: Number(onboardForm.commission_rate),
-        plans: onboardPlans,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Onboarding Failed", json.error || "Check input fields.", "error");
-      return;
+    setOnboardError(null);
+    setOnboardSaving(true);
+    try {
+      const res = await fetch("/api/tapserve/properties", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...onboardForm,
+          commission_rate: Number(onboardForm.commission_rate || 3),
+          plans: onboardPlans,
+        }),
+      });
+      const parsed = await parseApiResponse<{ property?: Property }>(res);
+      if (!parsed.ok) {
+        const msg = parsed.error || "Check input fields.";
+        setOnboardError(msg);
+        notify("Onboarding Failed", msg, "error");
+        return;
+      }
+      setOnboardForm({
+        name: "",
+        city: "Bharatpur",
+        commission_rate: String(data?.settings.global_commission_rate ?? 3),
+        status: "active",
+        upi_id: "",
+        contact_phone: "",
+        contact_email: "",
+        base_url: "https://tapserve.tkwebsolutions.in",
+        room_range: "101-110",
+        table_range: "T01-T06",
+      });
+      setOnboardOpen(false);
+      notify(
+        "Property Onboarded",
+        `${parsed.data.property?.name || onboardForm.name} (${parsed.data.property?.property_code || "Synced"}) ready to sync.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error onboarding property.";
+      setOnboardError(msg);
+      notify("Onboarding Failed", msg, "error");
+    } finally {
+      setOnboardSaving(false);
     }
-    setOnboardForm({
-      name: "",
-      city: "Bharatpur",
-      commission_rate: String(data?.settings.global_commission_rate ?? 3),
-      status: "active",
-      upi_id: "",
-      contact_phone: "",
-      contact_email: "",
-      base_url: "https://tapserve.tkwebsolutions.in",
-      room_range: "101-110",
-      table_range: "T01-T06",
-    });
-    setOnboardOpen(false);
-    notify(
-      "Property Onboarded",
-      `${json.property.name} (${json.property.property_code}) ready to sync.`,
-      "success",
-      true
-    );
-    await refreshData();
   }
 
   async function handleCreateOrder(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/tapserve/ledger", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "create_order",
-        property_id: orderForm.property_id || data?.properties[0]?.id,
-        order_ref: orderForm.order_ref,
-        base_total: Number(orderForm.base_total),
-        payment_mode: orderForm.payment_mode,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Order Entry Failed", json.error || "Invalid order details", "error");
-      return;
+    setOrderError(null);
+    setOrderSaving(true);
+    try {
+      const res = await fetch("/api/tapserve/ledger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_order",
+          property_id: orderForm.property_id || data?.properties[0]?.id,
+          order_ref: orderForm.order_ref,
+          base_total: Number(orderForm.base_total || 0),
+          payment_mode: orderForm.payment_mode,
+        }),
+      });
+      const parsed = await parseApiResponse<{
+        entry?: { commission_amount: number; commission_rate_applied: number };
+      }>(res);
+      if (!parsed.ok) {
+        const msg = parsed.error || "Invalid order details";
+        setOrderError(msg);
+        notify("Order Entry Failed", msg, "error");
+        return;
+      }
+      setOrderForm({ property_id: "", order_ref: "", base_total: "", payment_mode: "upi" });
+      setOrderModalOpen(false);
+      notify(
+        "Order Logged",
+        `Commission ₹${parsed.data.entry?.commission_amount ?? 0} calculated at ${parsed.data.entry?.commission_rate_applied ?? 0}%.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error recording order.";
+      setOrderError(msg);
+      notify("Order Entry Failed", msg, "error");
+    } finally {
+      setOrderSaving(false);
     }
-    setOrderForm({ property_id: "", order_ref: "", base_total: "", payment_mode: "upi" });
-    setOrderModalOpen(false);
-    notify(
-      "Order Logged",
-      `Commission ₹${json.entry.commission_amount} calculated at ${json.entry.commission_rate_applied}%.`,
-      "success",
-      true
-    );
-    await refreshData();
   }
 
   async function handleSettleEntry(ledgerId: string) {
@@ -1138,6 +1171,12 @@ export default function TapServePage() {
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Onboard New TapServe Property
             </h3>
+            {onboardError && (
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{onboardError}</span>
+              </div>
+            )}
             <div>
               <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
                 Hotel / Cafe Name
@@ -1265,6 +1304,7 @@ export default function TapServePage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={onboardSaving}
                 onClick={() => setOnboardOpen(false)}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
@@ -1272,9 +1312,11 @@ export default function TapServePage() {
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold"
+                disabled={onboardSaving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
               >
-                Generate IDs &amp; Onboard
+                {onboardSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {onboardSaving ? "Onboarding..." : "Generate IDs & Onboard"}
               </button>
             </div>
           </form>
@@ -1333,6 +1375,12 @@ export default function TapServePage() {
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Log TapServe Order to Ledger
             </h3>
+            {orderError && (
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{orderError}</span>
+              </div>
+            )}
             <div>
               <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
                 Select Property
@@ -1395,6 +1443,7 @@ export default function TapServePage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={orderSaving}
                 onClick={() => setOrderModalOpen(false)}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
@@ -1402,9 +1451,11 @@ export default function TapServePage() {
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold"
+                disabled={orderSaving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
               >
-                Record Order
+                {orderSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {orderSaving ? "Saving..." : "Record Order"}
               </button>
             </div>
           </form>

@@ -6,6 +6,30 @@ export type LedgerStatus = "unpaid" | "settled";
 export type AlertTone = "soft-chime" | "crisp-bell" | "alert-ping";
 export type QrSourceType = "room" | "table";
 export type DeviceType = "mobile" | "tablet" | "desktop";
+export type CashbookEntryType = "income" | "expense";
+export type CashbookCategory =
+  | "Client Payment"
+  | "Hosting/Domain"
+  | "Ads"
+  | "Software/API"
+  | "Equipment"
+  | "Travel"
+  | "Salary/Team"
+  | "Misc";
+export type CashbookPaymentMode = "upi" | "cash" | "bank";
+
+export interface CashbookEntry {
+  id: string;
+  entry_type: CashbookEntryType;
+  amount: number;
+  party_name: string;
+  category: CashbookCategory;
+  vertical: VerticalType | "general";
+  payment_mode: CashbookPaymentMode;
+  entry_date: string;
+  notes: string;
+  created_at: string;
+}
 
 export interface ClientPlan {
   plan_name: string;
@@ -256,6 +280,7 @@ export interface VaultDatabase {
   quick_links: QuickLink[];
   push_subscriptions: PushSubscriptionRecord[];
   audit_logs: AuditLog[];
+  cashbook_entries: CashbookEntry[];
   counters: {
     invoice_seq: number;
     agreement_seq: number;

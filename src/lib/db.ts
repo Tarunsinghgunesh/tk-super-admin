@@ -8,6 +8,7 @@ import {
   AppSettings,
   AuditLog,
   BrandBoostClient,
+  CashbookEntry,
   InboxMessage,
   Invoice,
   Property,
@@ -108,6 +109,9 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     team_tasks: rawDb.team_tasks ?? seed.team_tasks,
     quick_links: rawDb.quick_links ?? seed.quick_links,
     push_subscriptions: rawDb.push_subscriptions ?? seed.push_subscriptions,
+    cashbook_entries: Array.isArray(rawDb.cashbook_entries)
+      ? rawDb.cashbook_entries
+      : seed.cashbook_entries,
     audit_logs: rawDb.audit_logs ?? seed.audit_logs,
     counters: {
       ...seed.counters,
@@ -175,6 +179,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     tasksRes,
     linksRes,
     pushRes,
+    cashbookRes,
     auditRes,
   ] = await Promise.all([
     sb.from("app_settings").select("*").eq("id", "default").maybeSingle(),
@@ -189,6 +194,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     sb.from("team_tasks").select("*").order("created_at", { ascending: false }),
     sb.from("quick_links").select("*").order("created_at", { ascending: false }),
     sb.from("push_subscriptions").select("*").order("created_at", { ascending: false }),
+    sb.from("cashbook_entries").select("*").order("entry_date", { ascending: false }).order("created_at", { ascending: false }),
     sb.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(250),
   ]);
 
@@ -206,6 +212,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     team_tasks: (tasksRes.data as TeamTask[]) || [],
     quick_links: (linksRes.data as QuickLink[]) || [],
     push_subscriptions: (pushRes.data as PushSubscriptionRecord[]) || [],
+    cashbook_entries: cashbookRes.error ? [] : ((cashbookRes.data as CashbookEntry[]) || []),
     audit_logs: (auditRes.data as AuditLog[]) || [],
     counters: {
       invoice_seq: (invRes.data?.length || 0) + 100,

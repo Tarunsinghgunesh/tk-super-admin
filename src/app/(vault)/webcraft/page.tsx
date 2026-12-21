@@ -2,11 +2,13 @@
 
 import React, { useState } from "react";
 import {
+  AlertCircle,
   CalendarClock,
   Eye,
   FileSpreadsheet,
   Globe,
   IndianRupee,
+  Loader2,
   Pencil,
   Plus,
   Printer,
@@ -20,6 +22,7 @@ import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaym
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { webcraftToInvoice } from "@/lib/messaging";
+import { parseApiResponse } from "@/lib/safeFetch";
 import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { WebCraftClient } from "@/types/vault";
 
@@ -36,6 +39,8 @@ export default function WebCraftPage() {
   const [editingClient, setEditingClient] = useState<WebCraftClient | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<WebCraftClient | null>(null);
   const [invoicePreviewClient, setInvoicePreviewClient] = useState<WebCraftClient | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const defaultForm = {
     client_name: "",
@@ -69,11 +74,13 @@ export default function WebCraftPage() {
   function openNewModal() {
     setEditingClient(null);
     setForm(defaultForm);
+    setFormError(null);
     setModalOpen(true);
   }
 
   function openEditModal(c: WebCraftClient) {
     setEditingClient(c);
+    setFormError(null);
     setForm({
       client_name: c.client_name,
       business_name: c.business_name,
@@ -108,68 +115,89 @@ export default function WebCraftPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const endpoint = "/api/webcraft";
-    const method = editingClient ? "PATCH" : "POST";
-    const body = editingClient
-      ? {
-          id: editingClient.id,
-          client_name: form.client_name,
-          business_name: form.business_name,
-          phone: form.phone,
-          email: form.email,
-          lead_id: form.lead_id,
-          domain: form.domain,
-          tech_stack: form.tech_stack,
-          plans: form.plans,
-          project_value: computedTotalDeal,
-          renewal_date: form.renewal_date,
-          hosting_status: form.hosting_status,
-          status: form.status,
-        }
-      : {
-          ...form,
-          project_value: computedTotalDeal,
-          paid_amount: Number(form.paid_amount || 0),
-        };
+    setFormError(null);
+    setSaving(true);
+    try {
+      const endpoint = "/api/webcraft";
+      const method = editingClient ? "PATCH" : "POST";
+      const body = editingClient
+        ? {
+            id: editingClient.id,
+            client_name: form.client_name,
+            business_name: form.business_name,
+            phone: form.phone,
+            email: form.email,
+            lead_id: form.lead_id,
+            domain: form.domain,
+            tech_stack: form.tech_stack,
+            plans: form.plans,
+            project_value: computedTotalDeal,
+            renewal_date: form.renewal_date,
+            hosting_status: form.hosting_status,
+            status: form.status,
+          }
+        : {
+            ...form,
+            project_value: computedTotalDeal,
+            paid_amount: Number(form.paid_amount || 0),
+          };
 
-    const res = await fetch(endpoint, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Save Failed", json.error || "Check input fields", "error");
-      return;
+      const res = await fetch(endpoint, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const parsed = await parseApiResponse<{ client?: WebCraftClient }>(res);
+      if (!parsed.ok) {
+        const msg = parsed.error || "Check input fields";
+        setFormError(msg);
+        notify("Save Failed", msg, "error");
+        return;
+      }
+      setModalOpen(false);
+      notify(
+        editingClient ? "WebCraft Client Updated" : "WebCraft Client Added",
+        `${parsed.data.client?.business_name || form.client_name} saved.`,
+        "success"
+      );
+      await refreshData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error saving WebCraft client.";
+      setFormError(msg);
+      notify("Save Failed", msg, "error");
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
-    notify(
-      editingClient ? "WebCraft Client Updated" : "WebCraft Client Added",
-      `${json.client.business_name} saved.`
-    );
-    await refreshData();
   }
 
   async function handleRecordPayment(payload: PaymentInputPayload) {
     if (!paymentTarget) return;
-    const res = await fetch("/api/webcraft", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: paymentTarget.id, add_payment: payload }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Payment Failed", json.error || "Could not log payment.", "error");
-      return;
+    try {
+      const res = await fetch("/api/webcraft", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: paymentTarget.id, add_payment: payload }),
+      });
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok) {
+        notify("Payment Failed", parsed.error || "Could not log payment.", "error");
+        return;
+      }
+      setPaymentTarget(null);
+      notify(
+        "Payment Recorded",
+        `${formatINR(payload.amount)} logged for ${paymentTarget.business_name}.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch (err) {
+      notify(
+        "Payment Failed",
+        err instanceof Error ? err.message : "Network error recording payment.",
+        "error"
+      );
     }
-    setPaymentTarget(null);
-    notify(
-      "Payment Recorded",
-      `${formatINR(payload.amount)} logged for ${paymentTarget.business_name}.`,
-      "success",
-      true
-    );
-    await refreshData();
   }
 
   async function handleUpdateHosting(id: string, hosting_status: WebCraftClient["hosting_status"]) {
@@ -525,10 +553,17 @@ export default function WebCraftPage() {
               {editingClient ? `Edit WebCraft Client — ${editingClient.business_name}` : "New WebCraft Client"}
             </h3>
 
+            {formError && (
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{formError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Client Full Name
+                  Client Full Name *
                 </label>
                 <input
                   required
@@ -540,11 +575,10 @@ export default function WebCraftPage() {
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Business / Company Name
+                  Business / Company Name (or NIL)
                 </label>
                 <input
-                  required
-                  placeholder="e.g. Lohagarh Diagnostic Centre"
+                  placeholder="e.g. Lohagarh Diagnostic Centre or NIL"
                   value={form.business_name}
                   onChange={(e) => setForm((f) => ({ ...f, business_name: e.target.value }))}
                   className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
@@ -592,11 +626,10 @@ export default function WebCraftPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Live Domain
+                  Live Domain (Optional / NIL)
                 </label>
                 <input
-                  required
-                  placeholder="e.g. clientdomain.in"
+                  placeholder="e.g. clientdomain.in or NIL"
                   value={form.domain}
                   onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
                   className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
@@ -653,6 +686,7 @@ export default function WebCraftPage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setModalOpen(false)}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
@@ -660,9 +694,11 @@ export default function WebCraftPage() {
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#8B1E3F] text-white px-5 py-2 text-xs font-bold"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] text-white px-5 py-2 text-xs font-bold disabled:opacity-60"
               >
-                {editingClient ? "Save Changes" : "Save Client"}
+                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {saving ? "Saving..." : editingClient ? "Save Changes" : "Save Client"}
               </button>
             </div>
           </form>

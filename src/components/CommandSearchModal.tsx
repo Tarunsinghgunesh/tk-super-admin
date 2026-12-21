@@ -10,6 +10,7 @@ import {
   Inbox,
   Megaphone,
   Search,
+  Wallet,
   X,
 } from "lucide-react";
 import { useVault } from "./VaultProvider";
@@ -120,6 +121,17 @@ export function CommandSearchModal({
       });
     });
 
+    (data.cashbook_entries || []).forEach((entry) => {
+      hits.push({
+        id: `cb-${entry.id}`,
+        category: "Cashbook",
+        title: `${entry.entry_type === "income" ? "+" : "-"}₹${Number(entry.amount).toLocaleString("en-IN")} — ${entry.party_name}`,
+        subtitle: `${entry.category} • ${entry.vertical.toUpperCase()} • ${entry.entry_date}`,
+        href: "/finance",
+        badge: entry.entry_type.toUpperCase(),
+      });
+    });
+
     if (!q) return hits.slice(0, 12);
     return hits
       .filter(
@@ -145,6 +157,8 @@ export function CommandSearchModal({
         return <Inbox className="h-4 w-4 text-[#8B1E3F]" />;
       case "Team":
         return <CheckSquare className="h-4 w-4 text-[#8B1E3F]" />;
+      case "Cashbook":
+        return <Wallet className="h-4 w-4 text-[#8B1E3F]" />;
       default:
         return <FileText className="h-4 w-4 text-[#8B1E3F]" />;
     }

@@ -3,9 +3,11 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  AlertCircle,
   FileCheck2,
   FileSpreadsheet,
   IndianRupee,
+  Loader2,
   Plus,
   Printer,
 } from "lucide-react";
@@ -17,6 +19,7 @@ import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaym
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { computeInvoiceTotals } from "@/lib/messaging";
+import { parseApiResponse } from "@/lib/safeFetch";
 import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { Agreement, Invoice, VerticalType } from "@/types/vault";
 
@@ -32,6 +35,10 @@ function BillingStudioInner() {
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [agreementModalOpen, setAgreementModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [invSaving, setInvSaving] = useState(false);
+  const [invError, setInvError] = useState<string | null>(null);
+  const [agrSaving, setAgrSaving] = useState(false);
+  const [agrError, setAgrError] = useState<string | null>(null);
 
   const [invForm, setInvForm] = useState({
     vertical: "webcraft" as VerticalType,
@@ -138,21 +145,38 @@ function BillingStudioInner() {
 
   async function handleCreateInvoice(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/billing/invoices", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(invForm),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Invoice Failed", json.error || "Check invoice fields.", "error");
-      return;
+    setInvError(null);
+    setInvSaving(true);
+    try {
+      const res = await fetch("/api/billing/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(invForm),
+      });
+      const parsed = await parseApiResponse<{ invoice?: Invoice }>(res);
+      if (!parsed.ok) {
+        const msg = parsed.error || "Check invoice fields.";
+        setInvError(msg);
+        notify("Invoice Failed", msg, "error");
+        return;
+      }
+      setInvoiceModalOpen(false);
+      if (parsed.data.invoice) setSelectedInvoice(parsed.data.invoice);
+      setActiveTab("invoices");
+      notify(
+        "Invoice Created",
+        `${parsed.data.invoice?.invoice_number || "Invoice"} generated.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error generating invoice.";
+      setInvError(msg);
+      notify("Invoice Failed", msg, "error");
+    } finally {
+      setInvSaving(false);
     }
-    setInvoiceModalOpen(false);
-    setSelectedInvoice(json.invoice);
-    setActiveTab("invoices");
-    notify("Invoice Created", `${json.invoice.invoice_number} generated.`, "success", true);
-    await refreshData();
   }
 
   async function handleInvoiceStatusChange(id: string, payment_status: Invoice["payment_status"]) {
@@ -161,64 +185,90 @@ function BillingStudioInner() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, payment_status }),
     });
-    const json = await res.json();
-    if (res.ok) {
-      setSelectedInvoice(json.invoice);
+    const parsed = await parseApiResponse<{ invoice?: Invoice }>(res);
+    if (parsed.ok && parsed.data.invoice) {
+      setSelectedInvoice(parsed.data.invoice);
       notify(
         "Invoice Updated",
-        `${json.invoice.invoice_number} marked ${payment_status.toUpperCase()}`
+        `${parsed.data.invoice.invoice_number} marked ${payment_status.toUpperCase()}`
       );
       await refreshData();
+    } else if (!parsed.ok) {
+      notify("Update Failed", parsed.error || "Failed to update invoice.", "error");
     }
   }
 
   async function handleRecordInvoicePayment(payload: PaymentInputPayload) {
     if (!selectedInvoice) return;
-    const res = await fetch("/api/billing/invoices", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: selectedInvoice.id, add_payment: payload }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Payment Failed", json.error || "Could not record transaction.", "error");
-      return;
+    try {
+      const res = await fetch("/api/billing/invoices", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: selectedInvoice.id, add_payment: payload }),
+      });
+      const parsed = await parseApiResponse<{ invoice?: Invoice }>(res);
+      if (!parsed.ok) {
+        notify("Payment Failed", parsed.error || "Could not record transaction.", "error");
+        return;
+      }
+      setPaymentModalOpen(false);
+      if (parsed.data.invoice) setSelectedInvoice(parsed.data.invoice);
+      notify(
+        "Payment Recorded",
+        `${formatINR(payload.amount)} logged (UTR: ${payload.utr_ref}).`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch (err) {
+      notify(
+        "Payment Failed",
+        err instanceof Error ? err.message : "Network error recording payment.",
+        "error"
+      );
     }
-    setPaymentModalOpen(false);
-    setSelectedInvoice(json.invoice);
-    notify(
-      "Payment Recorded",
-      `${formatINR(payload.amount)} logged (UTR: ${payload.utr_ref}).`,
-      "success",
-      true
-    );
-    await refreshData();
   }
 
   async function handleCreateAgreement(e: React.FormEvent) {
     e.preventDefault();
-    const scope_items = agrForm.scope_text
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const res = await fetch("/api/billing/agreements", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...agrForm,
-        scope_items,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      notify("Agreement Failed", json.error || "Check agreement fields.", "error");
-      return;
+    setAgrError(null);
+    setAgrSaving(true);
+    try {
+      const scope_items = agrForm.scope_text
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/billing/agreements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...agrForm,
+          scope_items,
+        }),
+      });
+      const parsed = await parseApiResponse<{ agreement?: Agreement }>(res);
+      if (!parsed.ok) {
+        const msg = parsed.error || "Check agreement fields.";
+        setAgrError(msg);
+        notify("Agreement Failed", msg, "error");
+        return;
+      }
+      setAgreementModalOpen(false);
+      if (parsed.data.agreement) setSelectedAgreement(parsed.data.agreement);
+      setActiveTab("agreements");
+      notify(
+        "Agreement Created",
+        `${parsed.data.agreement?.agreement_number || "Agreement"} saved.`,
+        "success"
+      );
+      await refreshData();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error saving agreement.";
+      setAgrError(msg);
+      notify("Agreement Failed", msg, "error");
+    } finally {
+      setAgrSaving(false);
     }
-    setAgreementModalOpen(false);
-    setSelectedAgreement(json.agreement);
-    setActiveTab("agreements");
-    notify("Agreement Created", `${json.agreement.agreement_number} saved.`);
-    await refreshData();
   }
 
   async function handleAgreementStatusChange(id: string, status: Agreement["status"]) {
@@ -653,6 +703,13 @@ function BillingStudioInner() {
               Create Official TK Web Solutions Invoice
             </h3>
 
+            {invError && (
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{invError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
@@ -711,11 +768,10 @@ function BillingStudioInner() {
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Business / Company Name
+                  Business / Company Name (or NIL)
                 </label>
                 <input
-                  required
-                  placeholder="e.g. IRG Group"
+                  placeholder="e.g. IRG Group or NIL"
                   value={invForm.business_name}
                   onChange={(e) => setInvForm((f) => ({ ...f, business_name: e.target.value }))}
                   className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
@@ -848,6 +904,7 @@ function BillingStudioInner() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={invSaving}
                 onClick={() => setInvoiceModalOpen(false)}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
@@ -855,9 +912,11 @@ function BillingStudioInner() {
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#8B1E3F] text-white px-5 py-2 text-xs font-bold"
+                disabled={invSaving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] text-white px-5 py-2 text-xs font-bold disabled:opacity-60"
               >
-                Generate Invoice
+                {invSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {invSaving ? "Generating..." : "Generate Invoice"}
               </button>
             </div>
           </form>
@@ -874,6 +933,12 @@ function BillingStudioInner() {
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Create Official Service Agreement
             </h3>
+            {agrError && (
+              <div className="flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{agrError}</span>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
@@ -921,11 +986,10 @@ function BillingStudioInner() {
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Business Name
+                  Business Name (or NIL)
                 </label>
                 <input
-                  required
-                  placeholder="Business Name"
+                  placeholder="Business Name or NIL"
                   value={agrForm.business_name}
                   onChange={(e) => setAgrForm((f) => ({ ...f, business_name: e.target.value }))}
                   className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
@@ -970,6 +1034,7 @@ function BillingStudioInner() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={agrSaving}
                 onClick={() => setAgreementModalOpen(false)}
                 className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
@@ -977,9 +1042,11 @@ function BillingStudioInner() {
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold"
+                disabled={agrSaving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
               >
-                Save Agreement
+                {agrSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {agrSaving ? "Saving..." : "Save Agreement"}
               </button>
             </div>
           </form>

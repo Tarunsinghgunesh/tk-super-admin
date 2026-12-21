@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { requireFounderSession } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
-import { sanitizeText } from "@/lib/sanitize";
+import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
 import { createTaskSchema, updateTaskSchema } from "@/lib/validation";
 import { TeamTask } from "@/types/vault";
 
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     needs_approval: d.needs_approval,
     approved_by: null,
     approved_at: null,
-    due_date: sanitizeText(d.due_date, 30),
+    due_date: normalizeDateToIso(d.due_date, 7, false) as string,
     created_at: new Date().toISOString(),
   };
 

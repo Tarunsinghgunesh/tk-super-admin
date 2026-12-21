@@ -294,6 +294,34 @@ CREATE TRIGGER trg_audit_logs_immutable
   EXECUTE FUNCTION public.prevent_audit_log_mutation();
 
 -- ---------------------------------------------------------------------------
+-- 10b. Finance / Cashbook (Hisab-Kitab Income & Expense Ledger)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.cashbook_entries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  entry_type TEXT NOT NULL CHECK (entry_type IN ('income', 'expense')),
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount >= 0),
+  party_name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN (
+    'Client Payment',
+    'Hosting/Domain',
+    'Ads',
+    'Software/API',
+    'Equipment',
+    'Travel',
+    'Salary/Team',
+    'Misc'
+  )),
+  vertical TEXT NOT NULL DEFAULT 'general' CHECK (vertical IN ('webcraft', 'brandboost', 'tapserve', 'general')),
+  payment_mode TEXT NOT NULL DEFAULT 'upi' CHECK (payment_mode IN ('upi', 'cash', 'bank')),
+  entry_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  notes TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cashbook_date ON public.cashbook_entries (entry_date DESC);
+CREATE INDEX IF NOT EXISTS idx_cashbook_type ON public.cashbook_entries (entry_type);
+
+-- ---------------------------------------------------------------------------
 -- 11. Row Level Security (RLS) — Zero-Trust Default Deny for anon/authenticated
 -- Service role key (server-side API routes only) bypasses RLS after strict founder auth.
 -- ---------------------------------------------------------------------------
@@ -310,6 +338,7 @@ ALTER TABLE public.team_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.quick_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cashbook_entries ENABLE ROW LEVEL SECURITY;
 
 -- Explicitly revoke direct anonymous/public access
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;

@@ -22,6 +22,7 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  Wallet,
   X,
 } from "lucide-react";
 import { formatIstCompactClock, formatIstFullClock } from "@/lib/istTime";
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { href: "/webcraft", label: "WebCraft Clients", icon: Globe },
   { href: "/brandboost", label: "BrandBoost Clients", icon: Megaphone },
   { href: "/billing", label: "Billing & Agreements", icon: FileSpreadsheet },
+  { href: "/finance", label: "Finance / Cashbook", icon: Wallet },
   { href: "/inbox", label: "Unified Inbox", icon: Inbox },
   { href: "/team", label: "Team & Approvals", icon: CheckSquare },
   { href: "/history", label: "Audit History", icon: History },

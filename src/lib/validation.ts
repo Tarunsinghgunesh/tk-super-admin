@@ -1,5 +1,44 @@
 import { z } from "zod";
 
+function toNumeric(defaultVal: number) {
+  return (val: unknown) => {
+    if (val === "" || val === null || val === undefined) return defaultVal;
+    const n = typeof val === "number" ? val : Number(String(val).replace(/,/g, "").trim());
+    return Number.isFinite(n) ? n : defaultVal;
+  };
+}
+
+const numZero = (max = 50000000) =>
+  z.preprocess(toNumeric(0), z.number().min(0).max(max));
+
+const numQty = z.preprocess((val) => {
+  const n = toNumeric(1)(val);
+  return n > 0 ? n : 1;
+}, z.number().positive().max(10000));
+
+const optionalEmail = z.preprocess((val) => {
+  if (val === null || val === undefined) return "";
+  const trimmed = String(val).trim();
+  if (!trimmed || trimmed.toUpperCase() === "NIL" || trimmed.toUpperCase() === "N/A") {
+    return "";
+  }
+  return trimmed;
+}, z.string().email("Please enter a valid email address").max(150).or(z.literal("")));
+
+const optionalUrl = z.preprocess((val) => {
+  if (val === null || val === undefined) return undefined;
+  const trimmed = String(val).trim();
+  if (!trimmed || trimmed.toUpperCase() === "NIL") return undefined;
+  return trimmed;
+}, z.string().url().max(300).optional());
+
+export const clientPlanSchema = z.object({
+  plan_name: z.string().trim().min(1, "Plan name is required").max(160),
+  description: z.string().max(400).optional().default(""),
+  qty: numQty.default(1),
+  unit_price: numZero(10000000).default(0),
+});
+
 export const loginSchema = z.object({
   email: z.string().email().max(254),
   mode: z.enum(["passcode", "otp_request", "otp_verify"]),
@@ -13,44 +52,26 @@ export const createPropertySchema = z.object({
   commission_rate: z.coerce.number().min(0).max(50).default(3),
   status: z.enum(["active", "suspended", "trial"]).default("active"),
   upi_id: z.string().max(120).optional().nullable(),
-  contact_phone: z.string().max(30).optional().nullable(),
-  contact_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
-  base_url: z.string().url().max(300).optional(),
+  contact_phone: z.string().max(40).optional().nullable(),
+  contact_email: optionalEmail.optional().nullable(),
+  base_url: optionalUrl,
   room_range: z.string().max(80).optional(),
   table_range: z.string().max(80).optional(),
-  plans: z
-    .array(
-      z.object({
-        plan_name: z.string().min(1).max(160),
-        description: z.string().max(400).default(""),
-        qty: z.coerce.number().positive().max(10000).default(1),
-        unit_price: z.coerce.number().min(0).max(10000000),
-      })
-    )
-    .optional(),
+  plans: z.array(clientPlanSchema).optional(),
 });
 
 export const updatePropertySchema = z.object({
   id: z.string().min(1),
-  commission_rate: z.coerce.number().min(0).max(50).optional(),
+  commission_rate: numZero(50).optional(),
   status: z.enum(["active", "suspended", "trial"]).optional(),
   suspension_reason: z.string().max(300).optional().nullable(),
   upi_id: z.string().max(120).optional().nullable(),
-  contact_phone: z.string().max(30).optional().nullable(),
-  contact_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
-  base_url: z.string().url().max(300).optional(),
+  contact_phone: z.string().max(40).optional().nullable(),
+  contact_email: optionalEmail.optional().nullable(),
+  base_url: optionalUrl,
   room_range: z.string().max(80).optional(),
   table_range: z.string().max(80).optional(),
-  plans: z
-    .array(
-      z.object({
-        plan_name: z.string().min(1).max(160),
-        description: z.string().max(400).default(""),
-        qty: z.coerce.number().positive().max(10000).default(1),
-        unit_price: z.coerce.number().min(0).max(10000000),
-      })
-    )
-    .optional(),
+  plans: z.array(clientPlanSchema).optional(),
 });
 
 export const globalCommissionSchema = z.object({
@@ -93,91 +114,84 @@ export const adminTestQrScanSchema = z.object({
 
 export const reportExportAuditSchema = z.object({
   vertical: z.string().min(2).max(60),
-  format: z.enum(["xlsx", "pdf", "png"]),
+  format: z.enum(["xlsx", "pdf", "png", "csv"]),
   scope: z.string().min(2).max(160),
   row_count: z.coerce.number().int().min(0).max(100000).default(0),
 });
 
-export const clientPlanSchema = z.object({
-  plan_name: z.string().min(1).max(160),
-  description: z.string().max(400).default(""),
-  qty: z.coerce.number().positive().max(10000).default(1),
-  unit_price: z.coerce.number().min(0).max(10000000),
-});
-
 export const paymentTransactionSchema = z.object({
-  date: z.string().min(8).max(30),
-  method: z.string().min(2).max(120),
-  utr_ref: z.string().max(120).default(""),
-  amount: z.coerce.number().positive().max(10000000),
+  date: z.string().max(40).optional().default(""),
+  method: z.string().min(2).max(120).default("UPI (PhonePe / GPay / Paytm)"),
+  utr_ref: z.string().max(120).optional().default(""),
+  amount: z.preprocess(toNumeric(0), z.number().positive("Payment amount must be greater than 0").max(10000000)),
   status: z.enum(["SUCCESS", "PENDING"]).default("SUCCESS"),
 });
 
 export const createWebCraftSchema = z.object({
-  client_name: z.string().min(2).max(120),
-  business_name: z.string().min(2).max(160),
-  phone: z.string().max(30).optional().nullable(),
-  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  client_name: z.string().trim().min(2, "Client name must be at least 2 characters").max(120),
+  business_name: z.string().max(160).optional().default(""),
+  phone: z.string().max(40).optional().nullable(),
+  email: optionalEmail.optional().nullable(),
   lead_id: z.string().max(60).optional().nullable(),
-  domain: z.string().min(3).max(160),
-  tech_stack: z.string().min(2).max(160).default("Next.js + Tailwind + Supabase"),
+  domain: z.string().max(160).optional().default(""),
+  tech_stack: z.string().max(160).optional().default("Next.js + Tailwind + Supabase"),
   plans: z.array(clientPlanSchema).optional(),
-  project_value: z.coerce.number().min(0).max(10000000),
-  paid_amount: z.coerce.number().min(0).max(10000000).default(0),
-  renewal_date: z.string().min(8).max(30),
+  project_value: numZero(10000000).default(0),
+  paid_amount: numZero(10000000).default(0),
+  renewal_date: z.string().max(40).optional().default(""),
   hosting_status: z.enum(["healthy", "expiring_soon", "overdue", "suspended"]).default("healthy"),
   status: z.enum(["active", "maintenance", "completed", "paused"]).default("active"),
 });
 
 export const updateWebCraftSchema = z.object({
   id: z.string().min(1),
-  client_name: z.string().min(2).max(120).optional(),
-  business_name: z.string().min(2).max(160).optional(),
-  phone: z.string().max(30).optional().nullable(),
-  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  client_name: z.string().trim().min(2).max(120).optional(),
+  business_name: z.string().max(160).optional(),
+  phone: z.string().max(40).optional().nullable(),
+  email: optionalEmail.optional().nullable(),
   lead_id: z.string().max(60).optional().nullable(),
-  domain: z.string().min(3).max(160).optional(),
-  tech_stack: z.string().min(2).max(160).optional(),
+  domain: z.string().max(160).optional(),
+  tech_stack: z.string().max(160).optional(),
   plans: z.array(clientPlanSchema).optional(),
-  project_value: z.coerce.number().min(0).max(10000000).optional(),
-  paid_amount: z.coerce.number().min(0).max(10000000).optional(),
+  project_value: numZero(10000000).optional(),
+  paid_amount: numZero(10000000).optional(),
   hosting_status: z.enum(["healthy", "expiring_soon", "overdue", "suspended"]).optional(),
   status: z.enum(["active", "maintenance", "completed", "paused"]).optional(),
-  renewal_date: z.string().min(8).max(30).optional(),
+  renewal_date: z.string().max(40).optional(),
   add_payment: paymentTransactionSchema.optional(),
 });
 
 export const createBrandBoostSchema = z.object({
-  client_name: z.string().min(2).max(120),
-  business_name: z.string().min(2).max(160),
-  phone: z.string().max(30).optional().nullable(),
-  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  client_name: z.string().trim().min(2, "Client name must be at least 2 characters").max(120),
+  business_name: z.string().max(160).optional().default(""),
+  phone: z.string().max(40).optional().nullable(),
+  email: optionalEmail.optional().nullable(),
   lead_id: z.string().max(60).optional().nullable(),
   plans: z.array(clientPlanSchema).optional(),
-  monthly_retainer: z.coerce.number().min(0).max(5000000),
-  meta_ad_spend: z.coerce.number().min(0).max(10000000).default(0),
-  google_ad_spend: z.coerce.number().min(0).max(10000000).default(0),
-  reels_committed: z.coerce.number().int().min(0).max(500).default(10),
-  reels_delivered: z.coerce.number().int().min(0).max(500).default(0),
-  roas: z.coerce.number().min(0).max(100).default(0),
+  monthly_retainer: numZero(5000000).default(0),
+  meta_ad_spend: numZero(10000000).default(0),
+  google_ad_spend: numZero(10000000).default(0),
+  reels_committed: z.preprocess(toNumeric(10), z.number().int().min(0).max(500)).default(10),
+  reels_delivered: z.preprocess(toNumeric(0), z.number().int().min(0).max(500)).default(0),
+  roas: numZero(100).default(0),
   status: z.enum(["active", "onboarding", "paused"]).default("active"),
-  campaign_notes: z.string().max(1500).default(""),
+  campaign_notes: z.string().max(1500).optional().default(""),
 });
 
 export const updateBrandBoostSchema = z.object({
   id: z.string().min(1),
-  client_name: z.string().min(2).max(120).optional(),
-  business_name: z.string().min(2).max(160).optional(),
-  phone: z.string().max(30).optional().nullable(),
-  email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
+  client_name: z.string().trim().min(2).max(120).optional(),
+  business_name: z.string().max(160).optional(),
+  phone: z.string().max(40).optional().nullable(),
+  email: optionalEmail.optional().nullable(),
   lead_id: z.string().max(60).optional().nullable(),
   plans: z.array(clientPlanSchema).optional(),
-  monthly_retainer: z.coerce.number().min(0).max(5000000).optional(),
-  meta_ad_spend: z.coerce.number().min(0).max(10000000).optional(),
-  google_ad_spend: z.coerce.number().min(0).max(10000000).optional(),
-  reels_committed: z.coerce.number().int().min(0).max(500).optional(),
-  reels_delivered: z.coerce.number().int().min(0).max(500).optional(),
-  roas: z.coerce.number().min(0).max(100).optional(),
+  monthly_retainer: numZero(5000000).optional(),
+  meta_ad_spend: numZero(10000000).optional(),
+  google_ad_spend: numZero(10000000).optional(),
+  reels_committed: z.preprocess(toNumeric(10), z.number().int().min(0).max(500)).optional(),
+  reels_delivered: z.preprocess(toNumeric(0), z.number().int().min(0).max(500)).optional(),
+  roas: numZero(100).optional(),
   status: z.enum(["active", "onboarding", "paused"]).optional(),
   campaign_notes: z.string().max(1500).optional(),
   add_payment: paymentTransactionSchema.optional(),
@@ -185,29 +199,29 @@ export const updateBrandBoostSchema = z.object({
 
 export const createInvoiceSchema = z.object({
   vertical: z.enum(["tapserve", "webcraft", "brandboost"]),
-  client_name: z.string().min(2).max(120),
-  business_name: z.string().min(2).max(160),
-  client_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
-  client_phone: z.string().max(30).optional().nullable(),
+  client_name: z.string().trim().min(2, "Client name is required").max(120),
+  business_name: z.string().max(160).optional().default(""),
+  client_email: optionalEmail.optional().nullable(),
+  client_phone: z.string().max(40).optional().nullable(),
   client_address: z.string().max(300).optional().nullable(),
   lead_id: z.string().max(60).optional().nullable(),
-  invoice_date: z.string().min(8).max(30).optional(),
+  invoice_date: z.string().max(40).optional(),
   items: z
     .array(
       z.object({
         service: z.string().max(160).optional(),
-        description: z.string().min(1).max(300),
-        qty: z.coerce.number().positive().max(10000),
-        rate: z.coerce.number().min(0).max(10000000),
+        description: z.string().trim().min(1, "Item description is required").max(300),
+        qty: numQty.default(1),
+        rate: numZero(10000000).default(0),
       })
     )
     .min(1),
   payments: z.array(paymentTransactionSchema).optional(),
-  discount_amount: z.coerce.number().min(0).max(10000000).default(0),
-  gst_rate: z.coerce.number().min(0).max(28).default(0),
+  discount_amount: numZero(10000000).default(0),
+  gst_rate: numZero(28).default(0),
   payment_status: z.enum(["unpaid", "partial", "paid", "overdue"]).default("unpaid"),
-  due_date: z.string().min(8).max(30),
-  notes: z.string().max(1000).default(""),
+  due_date: z.string().max(40).optional().default(""),
+  notes: z.string().max(1000).optional().default(""),
 });
 
 export const updateInvoiceSchema = z.object({
@@ -258,20 +272,20 @@ export const sendInvoiceEmailSchema = z.object({
 
 export const createAgreementSchema = z.object({
   vertical: z.enum(["tapserve", "webcraft", "brandboost"]),
-  client_name: z.string().min(2).max(120),
-  business_name: z.string().min(2).max(160),
-  client_email: z.string().email().max(150).optional().or(z.literal("")).nullable(),
-  client_phone: z.string().max(30).optional().nullable(),
+  client_name: z.string().trim().min(2, "Client name is required").max(120),
+  business_name: z.string().max(160).optional().default(""),
+  client_email: optionalEmail.optional().nullable(),
+  client_phone: z.string().max(40).optional().nullable(),
   client_address: z.string().max(300).optional().nullable(),
-  title: z.string().min(3).max(200),
-  scope_items: z.array(z.string().min(2).max(300)).min(1),
-  contract_value: z.coerce.number().min(0).max(50000000),
+  title: z.string().trim().min(3, "Agreement title is required").max(200),
+  scope_items: z.array(z.string().min(1).max(300)).min(1),
+  contract_value: numZero(50000000).default(0),
   gst_applicable: z.boolean().default(false),
-  discount_amount: z.coerce.number().min(0).max(10000000).default(0),
-  effective_date: z.string().min(8).max(30),
-  end_date: z.string().max(30).optional().nullable(),
+  discount_amount: numZero(10000000).default(0),
+  effective_date: z.string().max(40).optional().default(""),
+  end_date: z.string().max(40).optional().nullable(),
   status: z.enum(["draft", "sent", "signed", "active", "expired"]).default("draft"),
-  terms: z.string().max(3000).default(""),
+  terms: z.string().max(3000).optional().default(""),
 });
 
 export const updateAgreementSchema = z.object({
@@ -305,7 +319,7 @@ export const createTaskSchema = z.object({
   vertical: z.enum(["tapserve", "webcraft", "brandboost", "internal"]).default("webcraft"),
   status: z.enum(["todo", "in_progress", "review", "done"]).default("todo"),
   needs_approval: z.boolean().default(false),
-  due_date: z.string().min(8).max(30),
+  due_date: z.string().max(40).optional().default(""),
 });
 
 export const updateTaskSchema = z.object({
@@ -371,3 +385,57 @@ export const pushSendSchema = z.object({
 export const aiAskSchema = z.object({
   question: z.string().min(2).max(800),
 });
+
+export const createCashbookSchema = z.object({
+  entry_type: z.enum(["income", "expense"]),
+  amount: z.preprocess(
+    toNumeric(0),
+    z.number().positive("Amount must be greater than ₹0").max(100000000)
+  ),
+  party_name: z.string().trim().min(1, "Party / Person name is required").max(160),
+  category: z
+    .enum([
+      "Client Payment",
+      "Hosting/Domain",
+      "Ads",
+      "Software/API",
+      "Equipment",
+      "Travel",
+      "Salary/Team",
+      "Misc",
+    ])
+    .default("Misc"),
+  vertical: z.enum(["webcraft", "brandboost", "tapserve", "general"]).default("general"),
+  payment_mode: z.enum(["upi", "cash", "bank"]).default("upi"),
+  entry_date: z.string().max(40).optional().default(""),
+  notes: z.string().max(1000).optional().default(""),
+});
+
+export const updateCashbookSchema = z.object({
+  id: z.string().min(1, "Entry ID is required"),
+  entry_type: z.enum(["income", "expense"]).optional(),
+  amount: z.preprocess(
+    (val) => (val === undefined ? undefined : toNumeric(0)(val)),
+    z.number().positive("Amount must be greater than ₹0").max(100000000).optional()
+  ),
+  party_name: z.string().trim().min(1).max(160).optional(),
+  category: z
+    .enum([
+      "Client Payment",
+      "Hosting/Domain",
+      "Ads",
+      "Software/API",
+      "Equipment",
+      "Travel",
+      "Salary/Team",
+      "Misc",
+    ])
+    .optional(),
+  vertical: z.enum(["webcraft", "brandboost", "tapserve", "general"]).optional(),
+  payment_mode: z.enum(["upi", "cash", "bank"]).optional(),
+  entry_date: z.string().max(40).optional(),
+  notes: z.string().max(1000).optional(),
+});
+
+// Re-export unused optionalUrl reference cleanly if needed later
+export { optionalUrl };
