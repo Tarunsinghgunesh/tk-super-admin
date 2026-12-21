@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeText, sanitizeUrl } from "@/lib/sanitize";
@@ -8,7 +8,7 @@ import { quickLinkActionSchema } from "@/lib/validation";
 import { QuickLink } from "@/types/vault";
 
 export async function POST(req: Request) {
-  const auth = await requireFounderSession();
+  const auth = await requireVaultRoles(["super_admin", "manager"], "managing quick links");
   if (!auth.ok) return auth.response;
 
   let body: unknown;

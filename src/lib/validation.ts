@@ -43,6 +43,7 @@ export const loginSchema = z.object({
   email: z.string().email().max(254),
   mode: z.enum(["passcode", "otp_request", "otp_verify"]),
   credential: z.string().max(128).optional(),
+  challengeToken: z.string().max(1024).optional(),
   website_hp: z.string().max(100).optional(),
 });
 
@@ -317,18 +318,71 @@ export const updateInboxSchema = z.object({
 export const createTaskSchema = z.object({
   title: z.string().min(2).max(180),
   description: z.string().max(1000).default(""),
-  assignee: z.enum(["Tarun Singh", "Anirudh Singh", "Krishna Lodhi"]),
-  vertical: z.enum(["tapserve", "webcraft", "brandboost", "internal"]).default("webcraft"),
-  status: z.enum(["todo", "in_progress", "review", "done"]).default("todo"),
+  assignee: z.enum(["Tarun Singh", "Krishna Lodhi", "Dinesh Suman", "Anirudh Singh", "Prince"]),
+  vertical: z.enum(["tapserve", "webcraft", "brandboost", "internal"]).default("brandboost"),
+  priority: z.enum(["urgent", "high", "normal", "low"]).default("normal"),
+  status: z
+    .enum(["new", "shoot", "editing", "review", "delivered", "paid", "todo", "in_progress", "done"])
+    .default("new"),
   needs_approval: z.boolean().default(false),
   due_date: z.string().max(40).optional().default(""),
 });
 
 export const updateTaskSchema = z.object({
   id: z.string().min(1),
-  status: z.enum(["todo", "in_progress", "review", "done"]).optional(),
+  assignee: z
+    .enum(["Tarun Singh", "Krishna Lodhi", "Dinesh Suman", "Anirudh Singh", "Prince"])
+    .optional(),
+  priority: z.enum(["urgent", "high", "normal", "low"]).optional(),
+  status: z
+    .enum(["new", "shoot", "editing", "review", "delivered", "paid", "todo", "in_progress", "done"])
+    .optional(),
   needs_approval: z.boolean().optional(),
   approve: z.boolean().optional(),
+});
+
+export const createPetrolLogSchema = z.object({
+  date: z.string().max(40).optional().default(""),
+  rider: z.enum(["Tarun Singh", "Krishna Lodhi", "Dinesh Suman", "Anirudh Singh", "Prince"]),
+  start_km: numZero(1000000),
+  end_km: numZero(1000000),
+  petrol_inr: numZero(100000),
+  purpose: z.string().trim().min(2, "Purpose or linked shoot/errand is required").max(240),
+  sync_cashbook: z.boolean().default(true),
+});
+
+export const createPayoutSchema = z.object({
+  member_name: z.enum(["Tarun Singh", "Krishna Lodhi", "Dinesh Suman", "Anirudh Singh", "Prince"]),
+  payout_type: z.enum(["commission", "salary", "reimbursement", "bonus"]).default("commission"),
+  vertical: z.enum(["tapserve", "webcraft", "brandboost", "general"]).default("brandboost"),
+  gross_reference_amount: numZero(100000000).default(0),
+  agency_fund_cut: numZero(100000000).default(0),
+  amount: z.preprocess(toNumeric(0), z.number().positive("Payout amount must be > ₹0").max(100000000)),
+  utr_ref: z.string().max(120).optional().nullable(),
+  notes: z.string().max(500).optional().default(""),
+});
+
+export const updatePayoutSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum(["pending", "approved", "paid"]),
+  utr_ref: z.string().max(120).optional().nullable(),
+  sync_cashbook: z.boolean().default(true),
+});
+
+export const createUpiLinkSchema = z.object({
+  client_name: z.string().trim().min(2).max(140),
+  client_phone: z.string().max(40).optional().nullable(),
+  client_email: optionalEmail.optional().nullable(),
+  service_label: z.string().trim().min(2).max(180),
+  vertical: z.enum(["tapserve", "webcraft", "brandboost"]).default("webcraft"),
+  amount: z.preprocess(toNumeric(0), z.number().positive("Amount must be >= ₹1").max(10000000)),
+});
+
+export const updateUpiLinkSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum(["pending", "verified", "settled"]),
+  utr_ref: z.string().max(120).optional().nullable(),
+  sync_cashbook: z.boolean().default(true),
 });
 
 export const quickLinkActionSchema = z.discriminatedUnion("action", [
@@ -403,7 +457,9 @@ export const createCashbookSchema = z.object({
       "Software/API",
       "Equipment",
       "Travel",
+      "Bike Petrol",
       "Salary/Team",
+      "Agency Fund",
       "Misc",
     ])
     .default("Misc"),
@@ -429,7 +485,9 @@ export const updateCashbookSchema = z.object({
       "Software/API",
       "Equipment",
       "Travel",
+      "Bike Petrol",
       "Salary/Team",
+      "Agency Fund",
       "Misc",
     ])
     .optional(),

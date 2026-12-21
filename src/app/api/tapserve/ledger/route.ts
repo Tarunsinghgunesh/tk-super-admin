@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
@@ -17,7 +17,10 @@ function formatZodIssues(err: { flatten: () => { fieldErrors: Record<string, str
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(
+      ["super_admin", "account_manager"],
+      "managing TapServe commission ledger"
+    );
     if (!auth.ok) return auth.response;
 
     let body: unknown;

@@ -7,6 +7,7 @@ import {
   setSavedAlertTone,
   setSoundMuted,
 } from "@/lib/audioChime";
+import { getRolePermissions, type RolePermissions, type VaultRole } from "@/lib/rbac";
 import { VaultDatabase } from "@/types/vault";
 
 export interface VaultIntegrations {
@@ -17,7 +18,16 @@ export interface VaultIntegrations {
   webhook: boolean;
 }
 
+export interface VaultSessionInfo {
+  email: string;
+  name: string;
+  role: VaultRole;
+  designation: string;
+}
+
 export interface VaultPayload extends VaultDatabase {
+  session?: VaultSessionInfo;
+  permissions?: RolePermissions;
   integrations: VaultIntegrations;
 }
 
@@ -28,8 +38,15 @@ interface ToastItem {
   tone?: "success" | "error" | "info";
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
 interface VaultContextValue {
   data: VaultPayload | null;
+  session: VaultSessionInfo;
+  permissions: RolePermissions;
   loading: boolean;
   syncing: boolean;
   lastSyncedAt: Date | null;
@@ -38,9 +55,18 @@ interface VaultContextValue {
   toggleMute: () => void;
   pushPermission: NotificationPermission | "unsupported";
   enablePushNotifications: () => Promise<boolean>;
+  canInstallPwa: boolean;
+  promptInstallPwa: () => Promise<void>;
   refreshData: () => Promise<void>;
   notify: (title: string, description?: string, tone?: "success" | "error" | "info", chime?: boolean) => void;
 }
+
+const DEFAULT_SESSION: VaultSessionInfo = {
+  email: "founder@tkwebsolutions.in",
+  name: "Tarun Singh",
+  role: "super_admin",
+  designation: "Founder & Super Admin",
+};
 
 const VaultContext = createContext<VaultContextValue | null>(null);
 
@@ -55,8 +81,17 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
-export function VaultProvider({ children }: { children: React.ReactNode }) {
+export function VaultProvider({
+  children,
+  initialSession,
+}: {
+  children: React.ReactNode;
+  initialSession?: VaultSessionInfo;
+}) {
   const [data, setData] = useState<VaultPayload | null>(null);
+  const [sessionState, setSessionState] = useState<VaultSessionInfo>(
+    initialSession || DEFAULT_SESSION
+  );
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
@@ -66,6 +101,7 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
   const [pushPermission, setPushPermission] = useState<NotificationPermission | "unsupported">(
     "default"
   );
+  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const prevUnreadRef = useRef<number | null>(null);
   const prevLedgerLenRef = useRef<number | null>(null);
 
@@ -98,25 +134,31 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         throw new Error("Failed to load TK Vault dashboard data.");
       }
       const json = (await res.json()) as VaultPayload;
-      const unread = json.inbox_messages.filter((m) => !m.is_read).length;
-      const ledgerLen = json.tapserve_ledger.length;
+      if (json.session) {
+        setSessionState(json.session);
+      }
+
+      const unread = (json.inbox_messages || []).filter((m) => !m.is_read).length;
+      const ledgerLen = (json.tapserve_ledger || []).length;
 
       if (json.settings) {
         setSavedAlertTone(json.settings.alert_tone || "soft-chime");
       }
 
       if (prevUnreadRef.current !== null && unread > prevUnreadRef.current) {
-        if (json.settings?.alert_chime_enabled !== false) {
-          notify("New Inbox Alert", "A new client message arrived in Unified Inbox.", "info", true);
-        } else {
-          notify("New Inbox Alert", "A new client message arrived in Unified Inbox.", "info", false);
-        }
+        notify(
+          "New Inbox Alert",
+          "A new client message arrived in Unified Inbox.",
+          "info",
+          json.settings?.alert_chime_enabled !== false
+        );
       } else if (prevLedgerLenRef.current !== null && ledgerLen > prevLedgerLenRef.current) {
-        if (json.settings?.alert_chime_enabled !== false) {
-          notify("New TapServe Order", "Commission ledger updated.", "info", true);
-        } else {
-          notify("New TapServe Order", "Commission ledger updated.", "info", false);
-        }
+        notify(
+          "New TapServe Order",
+          "Commission ledger updated.",
+          "info",
+          json.settings?.alert_chime_enabled !== false
+        );
       }
       prevUnreadRef.current = unread;
       prevLedgerLenRef.current = ledgerLen;
@@ -134,12 +176,19 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setSoundMutedState(isSoundMuted());
+    let installHandler: ((e: Event) => void) | null = null;
     if (typeof window !== "undefined") {
       if (!("Notification" in window)) {
         setPushPermission("unsupported");
       } else {
         setPushPermission(Notification.permission);
       }
+      installHandler = (e: Event) => {
+        e.preventDefault();
+        setInstallEvent(e as BeforeInstallPromptEvent);
+      };
+      window.addEventListener("beforeinstallprompt", installHandler);
+
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("/sw.js").catch(() => undefined);
         navigator.serviceWorker.addEventListener("message", (event) => {
@@ -157,6 +206,11 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       }
     }
     refreshData();
+    return () => {
+      if (installHandler) {
+        window.removeEventListener("beforeinstallprompt", installHandler);
+      }
+    };
   }, [refreshData, notify]);
 
   const toggleMute = useCallback(() => {
@@ -169,6 +223,12 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
   }, []);
+
+  const promptInstallPwa = useCallback(async () => {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    setInstallEvent(null);
+  }, [installEvent]);
 
   const enablePushNotifications = useCallback(async () => {
     if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) {
@@ -223,10 +283,14 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notify, refreshData]);
 
+  const permissions = data?.permissions || getRolePermissions(sessionState.role);
+
   return (
     <VaultContext.Provider
       value={{
         data,
+        session: sessionState,
+        permissions,
         loading,
         syncing,
         lastSyncedAt,
@@ -235,6 +299,8 @@ export function VaultProvider({ children }: { children: React.ReactNode }) {
         toggleMute,
         pushPermission,
         enablePushNotifications,
+        canInstallPwa: Boolean(installEvent),
+        promptInstallPwa,
         refreshData,
         notify,
       }}

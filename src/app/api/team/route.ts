@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireFounderSession, requireVaultRoles } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
@@ -8,7 +8,7 @@ import { createTaskSchema, updateTaskSchema } from "@/lib/validation";
 import { TeamTask } from "@/types/vault";
 
 export async function POST(req: Request) {
-  const auth = await requireFounderSession();
+  const auth = await requireVaultRoles(["super_admin", "manager"], "assigning team tasks");
   if (!auth.ok) return auth.response;
 
   let body: unknown;
@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     description: sanitizeText(d.description, 1000),
     assignee: d.assignee,
     vertical: d.vertical,
+    priority: d.priority || "normal",
     status: d.status,
     needs_approval: d.needs_approval,
     approved_by: null,
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
     actor: auth.session.name,
     action: "TEAM_TASK_CREATED",
     target: `${created.title} -> ${created.assignee}`,
-    new_value: `status=${created.status}, needs_approval=${created.needs_approval}`,
+    new_value: `status=${created.status}, priority=${created.priority || "normal"}, needs_approval=${created.needs_approval}`,
     ip_address: getClientIp(req.headers),
   });
 
@@ -78,18 +79,48 @@ export async function PATCH(req: Request) {
   }
 
   const d = parsed.data;
+  const { role, name } = auth.session;
+
+  // Only Super Admin can approve or mark tasks paid/override across all members
+  if ((d.approve || d.status === "paid") && role !== "super_admin") {
+    return NextResponse.json(
+      { error: "403 Forbidden: Only Super Admin can approve tasks or set Paid status." },
+      { status: 403 }
+    );
+  }
+
+  if ((d.assignee !== undefined || d.priority !== undefined) && role !== "super_admin" && role !== "manager") {
+    return NextResponse.json(
+      { error: "403 Forbidden: Only Super Admin or Manager can reassign tasks or priorities." },
+      { status: 403 }
+    );
+  }
+
   const result = await mutateLocalOrSupabase(
     async (sb) => {
       const { data: before } = await sb.from("team_tasks").select("*").eq("id", d.id).single();
       if (!before) return null;
 
+      const taskBefore = before as TeamTask;
+      if ((role === "media" || role === "account_manager") && taskBefore.assignee !== name) {
+        throw new Error("FORBIDDEN_SELF_ONLY");
+      }
+
       const patch: Partial<TeamTask> = {};
       if (d.status !== undefined) patch.status = d.status;
-      if (d.needs_approval !== undefined) patch.needs_approval = d.needs_approval;
-      if (d.approve) {
+      if (d.assignee !== undefined && (role === "super_admin" || role === "manager")) {
+        patch.assignee = d.assignee;
+      }
+      if (d.priority !== undefined && (role === "super_admin" || role === "manager")) {
+        patch.priority = d.priority;
+      }
+      if (d.needs_approval !== undefined && (role === "super_admin" || role === "manager")) {
+        patch.needs_approval = d.needs_approval;
+      }
+      if (d.approve && role === "super_admin") {
         patch.needs_approval = false;
-        patch.status = "done";
-        patch.approved_by = auth.session.name;
+        patch.status = d.status || "delivered";
+        patch.approved_by = name;
         patch.approved_at = new Date().toISOString();
       }
 
@@ -100,23 +131,46 @@ export async function PATCH(req: Request) {
         .select()
         .single();
       if (error || !after) return null;
-      return { before: before as TeamTask, after: after as TeamTask };
+      return { before: taskBefore, after: after as TeamTask };
     },
     (db) => {
       const row = db.team_tasks.find((t) => t.id === d.id);
       if (!row) return null;
+      if ((role === "media" || role === "account_manager") && row.assignee !== name) {
+        throw new Error("FORBIDDEN_SELF_ONLY");
+      }
       const before = { ...row };
       if (d.status !== undefined) row.status = d.status;
-      if (d.needs_approval !== undefined) row.needs_approval = d.needs_approval;
-      if (d.approve) {
+      if (d.assignee !== undefined && (role === "super_admin" || role === "manager")) {
+        row.assignee = d.assignee;
+      }
+      if (d.priority !== undefined && (role === "super_admin" || role === "manager")) {
+        row.priority = d.priority;
+      }
+      if (d.needs_approval !== undefined && (role === "super_admin" || role === "manager")) {
+        row.needs_approval = d.needs_approval;
+      }
+      if (d.approve && role === "super_admin") {
         row.needs_approval = false;
-        row.status = "done";
-        row.approved_by = auth.session.name;
+        row.status = d.status || "delivered";
+        row.approved_by = name;
         row.approved_at = new Date().toISOString();
       }
       return { before, after: row };
     }
-  );
+  ).catch((err) => {
+    if (err instanceof Error && err.message === "FORBIDDEN_SELF_ONLY") {
+      return "FORBIDDEN" as const;
+    }
+    throw err;
+  });
+
+  if (result === "FORBIDDEN") {
+    return NextResponse.json(
+      { error: "403 Forbidden: You can only update status on tasks assigned to you." },
+      { status: 403 }
+    );
+  }
 
   if (!result) {
     return NextResponse.json({ error: "Task not found." }, { status: 404 });

@@ -202,6 +202,54 @@ export function buildWhatsAppAdvanceUrl(
   return `https://wa.me/${waNum}?text=${encodeURIComponent(lines.join("\n"))}`;
 }
 
+export function buildServiceReviewCopy(
+  clientName: string,
+  serviceTag: string,
+  reviewUrl: string
+): { whatsappText: string; emailSubject: string; emailBody: string } {
+  const cleanName = clientName.trim() || "Ji";
+  const lower = serviceTag.toLowerCase();
+
+  let projectPhrase = serviceTag;
+  if (lower.includes("webcraft") || lower.includes("website") || lower.includes("app")) {
+    projectPhrase = "your WebCraft website / app build";
+  } else if (lower.includes("brandboost") || lower.includes("reel") || lower.includes("meta")) {
+    projectPhrase = "your BrandBoost reels & marketing campaign";
+  } else if (lower.includes("tapserve") || lower.includes("hotel") || lower.includes("cafe")) {
+    projectPhrase = "your TapServe smart QR / hospitality system";
+  }
+
+  const whatsappText = [
+    `Namaste ${cleanName} ji!`,
+    ``,
+    `Thank you for partnering with *TK Web Solutions* on *${projectPhrase}*.`,
+    `If you liked working with our team, your quick 20-second feedback on Google really helps small businesses in India find trusted digital partners:`,
+    ``,
+    `${reviewUrl}`,
+    ``,
+    `Thank you once again!`,
+    `— *Tarun Singh* & Team | tkwebsolutions.in`,
+  ].join("\n");
+
+  const emailSubject = `Quick Feedback on ${serviceTag} — TK Web Solutions`;
+  const emailBody = [
+    `Namaste ${cleanName},`,
+    ``,
+    `Thank you for trusting TK Web Solutions for ${projectPhrase}.`,
+    `If our work met your expectations, could you spare 20 seconds to share an honest review on Google?`,
+    ``,
+    `Google Review Link: ${reviewUrl}`,
+    ``,
+    `Your feedback helps us serve businesses across Bharatpur & India even better.`,
+    ``,
+    `Warm regards,`,
+    `Tarun Singh & Team`,
+    `TK Web Solutions | tkwebsolutions.in`,
+  ].join("\n");
+
+  return { whatsappText, emailSubject, emailBody };
+}
+
 export function webcraftToInvoice(c: WebCraftClient, settings: AppSettings): Invoice {
   const items =
     c.plans && c.plans.length > 0

@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import {
@@ -21,7 +21,7 @@ function formatZodIssues(err: { flatten: () => { fieldErrors: Record<string, str
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(["super_admin", "manager"], "creating agreements");
     if (!auth.ok) return auth.response;
 
     let body: unknown;
@@ -71,6 +71,7 @@ export async function POST(req: Request) {
           effective_date: effectiveDateIso,
           end_date: endDateIso,
           status: d.status,
+          prepared_by: `${auth.session.name}, ${auth.session.designation}`,
           terms: sanitizeText(d.terms || "", 3000),
         };
         const { data, error } = await sb
@@ -104,6 +105,7 @@ export async function POST(req: Request) {
           effective_date: effectiveDateIso,
           end_date: endDateIso,
           status: d.status,
+          prepared_by: `${auth.session.name}, ${auth.session.designation}`,
           terms: sanitizeText(d.terms || "", 3000),
           created_at: new Date().toISOString(),
         };
@@ -136,7 +138,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(["super_admin", "manager"], "updating agreements");
     if (!auth.ok) return auth.response;
 
     let body: unknown;

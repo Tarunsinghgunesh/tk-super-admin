@@ -345,9 +345,21 @@ export function InvoiceDocument({
 
           <div className="rounded-xl border border-[#F3C6D0] bg-[#FFF1F3]/70 p-3.5 flex items-center justify-between gap-3">
             <div>
+              <Image
+                src="/images/signature.webp"
+                alt="Tarun Singh Signature"
+                width={120}
+                height={42}
+                className="h-9 w-auto object-contain mb-1"
+              />
               <p className="text-sm font-extrabold text-[#6E142C]">{settings.founder_name}</p>
-              <p className="text-[11px] text-[#5E4A51]">Founder</p>
+              <p className="text-[11px] text-[#5E4A51]">Founder &amp; Authorized Signatory</p>
               <p className="text-[11px] font-semibold text-[#1F171A]">{settings.company_name}</p>
+              {invoice.prepared_by && (
+                <p className="text-[10px] font-bold text-[#8B1E3F] mt-1">
+                  Prepared By: {invoice.prepared_by}
+                </p>
+              )}
             </div>
 
             {/* Circular TK Verified Stamp SVG (Red-Maroon & White) */}

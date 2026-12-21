@@ -9,6 +9,7 @@ import {
   Building2,
   CheckSquare,
   Clock,
+  Download,
   FileSpreadsheet,
   Globe,
   History,
@@ -26,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { formatIstCompactClock, formatIstFullClock } from "@/lib/istTime";
+import { canAccessRoute, TEAM_ROSTER } from "@/lib/rbac";
 import { AskAiDrawer } from "./AskAiDrawer";
 import { CommandSearchModal } from "./CommandSearchModal";
 import { useVault } from "./VaultProvider";
@@ -34,11 +36,11 @@ const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/tapserve", label: "TapServe Control", icon: Building2 },
   { href: "/webcraft", label: "WebCraft Clients", icon: Globe },
-  { href: "/brandboost", label: "BrandBoost Clients", icon: Megaphone },
-  { href: "/billing", label: "Billing & Agreements", icon: FileSpreadsheet },
-  { href: "/finance", label: "Finance / Cashbook", icon: Wallet },
+  { href: "/brandboost", label: "BrandBoost & Rates", icon: Megaphone },
+  { href: "/billing", label: "Invoices & Agreements", icon: FileSpreadsheet },
+  { href: "/finance", label: "Cashbook, Petrol & UPI", icon: Wallet },
   { href: "/inbox", label: "Unified Inbox", icon: Inbox },
-  { href: "/team", label: "Team & Approvals", icon: CheckSquare },
+  { href: "/team", label: "Team & Work Board", icon: CheckSquare },
   { href: "/history", label: "Audit History", icon: History },
   { href: "/settings", label: "Settings & Apps", icon: Settings },
 ];
@@ -54,7 +56,16 @@ export function AppShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { data, soundMuted, toggleMute, pushPermission, enablePushNotifications } = useVault();
+  const {
+    data,
+    session,
+    soundMuted,
+    toggleMute,
+    pushPermission,
+    enablePushNotifications,
+    canInstallPwa,
+    promptInstallPwa,
+  } = useVault();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -69,9 +80,14 @@ export function AppShell({
     return () => clearInterval(timer);
   }, []);
 
-  const unreadInboxCount = data?.inbox_messages.filter((m) => !m.is_read).length ?? 0;
-  const pendingApprovalCount =
-    data?.team_tasks.filter((t) => t.needs_approval && !t.approved_at).length ?? 0;
+  const visibleNavItems = NAV_ITEMS.filter((item) => canAccessRoute(session.role, item.href));
+  const currentMember = TEAM_ROSTER.find(
+    (m) => m.name.toLowerCase() === session.name.toLowerCase()
+  );
+  const unreadInboxCount = (data?.inbox_messages || []).filter((m) => !m.is_read).length;
+  const pendingApprovalCount = (data?.team_tasks || []).filter(
+    (t) => t.needs_approval && !t.approved_at
+  ).length;
   const alertTotal = unreadInboxCount + pendingApprovalCount;
 
   useEffect(() => {
@@ -97,7 +113,6 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex bg-transparent text-[#1F171A]">
-      {/* Mobile Sidebar Backdrop */}
       {sidebarOpen && (
         <div
           className="no-print fixed inset-0 z-40 bg-[#1F171A]/35 backdrop-blur-xs lg:hidden"
@@ -107,24 +122,24 @@ export function AppShell({
 
       {/* Sidebar */}
       <aside
-        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-72 shrink-0 flex flex-col bg-white/90 backdrop-blur-2xl border-r border-[#FDE2E7] transition-transform duration-200 ${
+        className={`no-print fixed lg:sticky top-0 left-0 z-40 h-screen w-72 shrink-0 flex flex-col bg-white/95 backdrop-blur-2xl border-r border-[#FDE2E7] transition-transform duration-200 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
         <div className="px-5 py-5 flex items-center justify-between border-b border-[#FFF1F3]">
           <Link href="/" className="flex items-center gap-3">
             <Image
-              src="/icon-192.png"
+              src="/images/logo.webp"
               alt="TK Web Solutions"
               width={40}
               height={40}
-              className="h-10 w-10 rounded-xl shadow-md border border-[#FDE2E7]"
+              className="h-10 w-10 rounded-xl shadow-md border border-[#FDE2E7] bg-white object-contain p-1"
             />
             <div>
               <p className="text-sm font-extrabold tracking-tight text-[#6E142C]">
-                TK Super Admin OS
+                TK Team Vault OS
               </p>
-              <p className="text-[11px] font-medium text-[#6B5A60]">vault.tkwebsolutions.in</p>
+              <p className="text-[11px] font-medium text-[#6B5A60]">{session.designation}</p>
             </div>
           </Link>
           <button
@@ -137,7 +152,7 @@ export function AppShell({
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
             const badge =
@@ -176,10 +191,36 @@ export function AppShell({
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#FFF1F3]">
+        <div className="p-4 border-t border-[#FFF1F3] space-y-2.5">
+          {canInstallPwa && (
+            <button
+              type="button"
+              onClick={promptInstallPwa}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#FFF1F3] border border-[#FDE2E7] px-3 py-2 text-xs font-bold text-[#6E142C] hover:bg-[#FFE4E8] transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Install Vault App</span>
+            </button>
+          )}
           <div className="rounded-2xl glass-pink p-3.5">
-            <p className="text-xs font-bold text-[#6E142C]">Tarun Singh</p>
-            <p className="text-[11px] text-[#6B5A60]">Founder • Bharatpur, RJ</p>
+            <div className="flex items-center gap-2.5">
+              <div className="relative h-10 w-10 rounded-full overflow-hidden border border-[#FBCFE8] shrink-0 bg-white">
+                <Image
+                  src={currentMember?.photo || "/images/team/tarun-singh.webp"}
+                  alt={session.name}
+                  fill
+                  sizes="40px"
+                  className="object-cover object-top"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#6E142C] truncate">{session.name}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8B1E3F] truncate">
+                  {session.designation}
+                </p>
+                <p className="text-[10px] text-[#6B5A60] truncate">{session.email}</p>
+              </div>
+            </div>
             <button
               onClick={handleLogout}
               className="mt-3 w-full flex items-center justify-center gap-2 rounded-xl bg-white border border-[#FDE2E7] px-3 py-2 text-xs font-semibold text-[#8B1E3F] hover:bg-[#8B1E3F] hover:text-white transition-colors"
@@ -193,8 +234,7 @@ export function AppShell({
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Frosted Top Header */}
-        <header className="no-print sticky top-0 z-30 bg-white/80 backdrop-blur-xl border-b border-[#FDE2E7] px-4 sm:px-6 py-3.5">
+        <header className="no-print sticky top-0 z-30 bg-white/85 backdrop-blur-xl border-b border-[#FDE2E7] px-4 sm:px-6 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
@@ -240,7 +280,7 @@ export function AppShell({
                 className="flex items-center gap-2 rounded-xl bg-[#FFF1F3] hover:bg-[#FDE2E7] border border-[#FDE2E7] px-3 py-2 text-xs font-semibold text-[#6E142C] transition-colors"
               >
                 <Search className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Search Vault</span>
+                <span className="hidden sm:inline">Search</span>
                 <kbd className="hidden md:inline-block rounded bg-white px-1.5 py-0.5 text-[10px] font-mono text-[#8B1E3F] border border-[#FDE2E7]">
                   Ctrl+K
                 </kbd>
@@ -286,7 +326,7 @@ export function AppShell({
                       )}
                     </div>
                     <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {data?.inbox_messages
+                      {(data?.inbox_messages || [])
                         .filter((m) => !m.is_read)
                         .slice(0, 4)
                         .map((m) => (
@@ -312,13 +352,15 @@ export function AppShell({
                 )}
               </div>
 
-              <button
-                onClick={() => setAiOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white px-3.5 py-2 text-xs font-bold shadow-md shadow-[#8B1E3F]/20 transition-all"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[#FDE2E7]" />
-                <span>Ask AI</span>
-              </button>
+              {session.role !== "media" && (
+                <button
+                  onClick={() => setAiOpen(true)}
+                  className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white px-3.5 py-2 text-xs font-bold shadow-md shadow-[#8B1E3F]/20 transition-all"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#FDE2E7]" />
+                  <span>Ask AI</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -327,7 +369,7 @@ export function AppShell({
       </div>
 
       <CommandSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
-      <AskAiDrawer open={aiOpen} onClose={() => setAiOpen(false)} />
+      {session.role !== "media" && <AskAiDrawer open={aiOpen} onClose={() => setAiOpen(false)} />}
     </div>
   );
 }

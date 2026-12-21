@@ -25,13 +25,38 @@ import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { brandboostToInvoice, computeAdvanceAmount, syncPaymentToCashbook } from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
-import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
+import { BRANDBOOST_CATALOG_TERMS, SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { BrandBoostClient } from "@/types/vault";
+import { Check, Copy, Share2 } from "lucide-react";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 export default function BrandBoostPage() {
-  const { data, loading, refreshData, notify } = useVault();
+  const { data, permissions, loading, refreshData, notify } = useVault();
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const internalBrandBoostPackages = SERVICE_CATALOG.filter((s) => s.vertical === "brandboost");
+
+  function copyPackageForClient(pkg: (typeof internalBrandBoostPackages)[number]) {
+    const text = `TK Web Solutions — ${pkg.plan_name}\nPrice: ₹${pkg.default_unit_price.toLocaleString("en-IN")}\nScope: ${pkg.description}\n\nNote: Ad budget billed directly to client Meta/Google account. 50% advance to start.`;
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedId(pkg.id);
+      notify("Package Copied", `${pkg.plan_name} ready to send.`);
+      setTimeout(() => setCopiedId(null), 1800);
+    });
+  }
+
+  function shareAllBrandBoostWhatsapp() {
+    const lines = [
+      "*TK Web Solutions — BrandBoost & Media Rate Card*",
+      "",
+      ...internalBrandBoostPackages.map(
+        (p) => `• *${p.plan_name}* — ₹${p.default_unit_price.toLocaleString("en-IN")} (${p.description})`
+      ),
+      "",
+      `*Terms:* ${BRANDBOOST_CATALOG_TERMS.slice(0, 3).join(" | ")}`,
+    ];
+    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`, "_blank", "noopener,noreferrer");
+  }
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<BrandBoostClient | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<BrandBoostClient | null>(null);
@@ -326,13 +351,97 @@ export default function BrandBoostPage() {
 
   return (
     <AppShell
-      title="BrandBoost Retainers & Ads"
-      subtitle="Multi-plan packages, UTR payments, 0% GST invoices, ROAS & monthly reel deliverables"
+      title="BrandBoost Rate Card & Retainers"
+      subtitle="Internal 14-package rate card (Page 1 terms only) & active retainer management"
     >
       {loading || !data ? (
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
       ) : (
         <div className="space-y-6">
+          {/* Internal 14-Package BrandBoost Rate Card */}
+          <div className="glass-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#6E142C]">
+                  Internal BrandBoost Rate Card ({internalBrandBoostPackages.length} Packages)
+                </h2>
+                <p className="text-xs text-[#6B5A60]">
+                  Client-shareable pricing &amp; deliverables • Internal percentage splits remain strictly hidden
+                </p>
+              </div>
+              {permissions.canManageClients && (
+                <button
+                  type="button"
+                  onClick={shareAllBrandBoostWhatsapp}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share Catalogue on WhatsApp
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {internalBrandBoostPackages.map((pkg) => (
+                <div
+                  key={pkg.id}
+                  className="rounded-xl border border-[#FDE2E7] bg-[#FFF8F9] p-3.5 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-extrabold text-[#6E142C]">{pkg.plan_name}</p>
+                      <span className="shrink-0 rounded-full bg-white border border-[#FDE2E7] px-2 py-0.5 text-[11px] font-black text-[#8B1E3F]">
+                        ₹{pkg.default_unit_price.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5E4A51] mt-1 leading-relaxed">
+                      {pkg.description}
+                    </p>
+                  </div>
+                  {permissions.canManageClients && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => copyPackageForClient(pkg)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white border border-[#FDE2E7] px-2.5 py-1 text-[11px] font-bold text-[#6E142C] hover:bg-[#FFF1F3]"
+                      >
+                        {copiedId === pkg.id ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedId === pkg.id ? "Copied" : "Copy Quote"}
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(
+                          `Namaste! *TK Web Solutions — ${pkg.plan_name}*\nPrice: ₹${pkg.default_unit_price.toLocaleString("en-IN")}\nIncludes: ${pkg.description}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#8B1E3F] text-white px-2.5 py-1 text-[11px] font-bold hover:opacity-90"
+                      >
+                        WhatsApp
+                      </a>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-[#FFF1F3]/80 border border-[#FDE2E7] p-3.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6E142C] mb-1.5">
+                Standard Display Terms
+              </p>
+              <ul className="grid grid-cols-1 md:grid-cols-2 gap-1 text-[11px] text-[#5E4A51] list-disc pl-4">
+                {BRANDBOOST_CATALOG_TERMS.map((term, i) => (
+                  <li key={i}>{term}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {permissions.canManageClients && (
+            <>
           <div className="no-print flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-semibold text-[#6B5A60]">
               {data.brandboost_clients.length} Retainer Accounts
@@ -559,6 +668,8 @@ export default function BrandBoostPage() {
               );
             })}
           </div>
+            </>
+          )}
         </div>
       )}
 

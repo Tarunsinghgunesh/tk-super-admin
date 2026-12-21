@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Inbox, Plus, Webhook } from "lucide-react";
+import { CheckCircle2, Inbox, Mail, MessageCircle, Plus, Star, Webhook } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
@@ -21,6 +21,46 @@ export default function UnifiedInboxPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [reviewServiceTag, setReviewServiceTag] = useState("WebCraft");
+  const [sendingReview, setSendingReview] = useState<"whatsapp" | "email" | null>(null);
+
+  async function handleSendLeadReview(channel: "whatsapp" | "email") {
+    if (!activeMessage) return;
+    setSendingReview(channel);
+    try {
+      const res = await fetch("/api/reviews/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: activeMessage.sender_name,
+          contact_target: activeMessage.sender_handle,
+          channel,
+          service_tag: reviewServiceTag,
+          source_type: "inbox",
+          source_id: activeMessage.id,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notify("Review Send Failed", json.error || "Check contact or GOOGLE_REVIEW_URL.", "error");
+        return;
+      }
+      if (channel === "whatsapp" && json.waUrl) {
+        window.open(json.waUrl, "_blank", "noopener,noreferrer");
+      }
+      notify(
+        "Google Review Dispatched",
+        `${reviewServiceTag} review logged for ${activeMessage.sender_name}.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch {
+      notify("Network Error", "Could not reach /api/reviews/send", "error");
+    } finally {
+      setSendingReview(null);
+    }
+  }
   const [leadForm, setLeadForm] = useState({
     channel: "website_lead" as InboxChannel,
     sender_name: "",
@@ -210,6 +250,54 @@ export default function UnifiedInboxPage() {
                   <p className="text-sm leading-relaxed text-[#1F171A] whitespace-pre-wrap">
                     {activeMessage.body}
                   </p>
+
+                  {/* Readymade Google Review Sender */}
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                        <Star className="h-4 w-4 text-amber-600" />
+                        Send Service-Aware Google Review Link
+                      </p>
+                      {activeMessage.google_review_sent_at && (
+                        <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[10px] font-bold">
+                          Sent ({activeMessage.review_service_tag || "Service"}) •{" "}
+                          {formatIstRelativeAndExact(activeMessage.google_review_sent_at)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={reviewServiceTag}
+                        onChange={(e) => setReviewServiceTag(e.target.value)}
+                        className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-[#1F171A]"
+                      >
+                        <option value="WebCraft">WebCraft (Website / App)</option>
+                        <option value="BrandBoost">BrandBoost (Reels / Meta Ads)</option>
+                        <option value="TapServe">TapServe (Hospitality QR)</option>
+                        <option value={activeMessage.subject || "Custom Digital Service"}>
+                          Custom ({activeMessage.subject || "Lead Subject"})
+                        </option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={sendingReview !== null}
+                        onClick={() => handleSendLeadReview("whatsapp")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        {sendingReview === "whatsapp" ? "Preparing..." : "Send Google Review (WA)"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={sendingReview !== null}
+                        onClick={() => handleSendLeadReview("email")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                        {sendingReview === "email" ? "Sending..." : "Send Google Review (Mail)"}
+                      </button>
+                    </div>
+                  </div>
 
                   <div className="pt-3 border-t border-[#FFF1F3] space-y-2">
                     <label className="text-xs font-bold text-[#6E142C]">

@@ -37,7 +37,7 @@ import { formatIstRelativeAndExact, formatIstSyncTime } from "@/lib/istTime";
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 export default function OverviewDashboardPage() {
-  const { data, loading, syncing, lastSyncedAt, refreshData, notify } = useVault();
+  const { data, session, loading, syncing, lastSyncedAt, refreshData, notify } = useVault();
   const [chartsReady, setChartsReady] = useState(false);
   const [newLinkOpen, setNewLinkOpen] = useState(false);
   const [linkForm, setLinkForm] = useState({
@@ -154,14 +154,123 @@ export default function OverviewDashboardPage() {
 
   return (
     <AppShell
-      title="Founder's Command Center"
-      subtitle="Multi-vertical live telemetry across TapServe, WebCraft & BrandBoost"
+      title={`${session.name} — ${session.designation}`}
+      subtitle={`Signed in as ${session.email} • Strict Role-Based Access`}
     >
       {loading || !data || !metrics ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {Array.from({ length: 5 }).map((_, i) => (
             <div key={i} className="glass-card rounded-2xl h-28 animate-pulse" />
           ))}
+        </div>
+      ) : session.role === "media" ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <Link href="/team" className="glass-card rounded-2xl p-5 hover:border-[#8B1E3F]/40">
+              <p className="text-xs font-bold uppercase text-[#6B5A60]">Assigned Tasks</p>
+              <p className="text-3xl font-black text-[#6E142C] mt-1">{data.team_tasks.length}</p>
+              <p className="text-xs text-[#8B1E3F] font-semibold mt-1">
+                Update Shoot → Editing → Review → Delivered →
+              </p>
+            </Link>
+            <Link href="/brandboost" className="glass-card rounded-2xl p-5 hover:border-[#8B1E3F]/40">
+              <p className="text-xs font-bold uppercase text-[#6B5A60]">BrandBoost Packages</p>
+              <p className="text-3xl font-black text-[#1F171A] mt-1">14</p>
+              <p className="text-xs text-[#8B1E3F] font-semibold mt-1">
+                View Internal Media Rate Card →
+              </p>
+            </Link>
+            <div className="glass-pink rounded-2xl p-5">
+              <p className="text-xs font-bold uppercase text-[#6E142C]">My Payouts Logged</p>
+              <p className="text-3xl font-black text-[#6E142C] mt-1">
+                {formatINR(
+                  (data.payout_records || []).reduce((s, p) => s + Number(p.amount || 0), 0)
+                )}
+              </p>
+              <p className="text-xs text-[#6B5A60] mt-1">
+                {(data.payout_records || []).filter((p) => p.status === "paid").length} settled
+              </p>
+            </div>
+          </div>
+
+          <div className="glass-card rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-[#6E142C]">My Active Shoots &amp; Edits</h2>
+              <Link href="/team" className="text-xs font-bold text-[#8B1E3F] hover:underline">
+                Open Work Board →
+              </Link>
+            </div>
+            {data.team_tasks.length === 0 ? (
+              <p className="text-xs text-[#6B5A60]">No shoots or edits assigned to you right now.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {data.team_tasks.map((t) => (
+                  <div key={t.id} className="rounded-xl border border-[#FDE2E7] bg-[#FFF8F9] p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-[#1F171A]">{t.title}</span>
+                      <span className="rounded-full bg-[#8B1E3F] text-white px-2 py-0.5 text-[10px] font-bold uppercase">
+                        {t.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5E4A51] mt-1">{t.description}</p>
+                    <p className="text-[10px] text-[#8B1E3F] font-semibold mt-1">Due: {t.due_date}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : session.role === "account_manager" ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <Link href="/finance" className="glass-card rounded-2xl p-5 hover:border-[#8B1E3F]/40">
+              <p className="text-xs font-bold uppercase text-[#6B5A60]">Cashbook Entries</p>
+              <p className="text-3xl font-black text-[#1F171A] mt-1">
+                {(data.cashbook_entries || []).length}
+              </p>
+              <p className="text-xs text-[#8B1E3F] font-semibold mt-1">Manage Cashbook →</p>
+            </Link>
+            <Link href="/finance" className="glass-card rounded-2xl p-5 hover:border-[#8B1E3F]/40">
+              <p className="text-xs font-bold uppercase text-[#6B5A60]">Bike Petrol &amp; KM</p>
+              <p className="text-3xl font-black text-[#6E142C] mt-1">
+                {(data.bike_petrol_logs || [])
+                  .reduce((s, l) => s + Number(l.total_km || 0), 0)
+                  .toFixed(0)}{" "}
+                km
+              </p>
+              <p className="text-xs text-[#8B1E3F] font-semibold mt-1">
+                {(data.bike_petrol_logs || []).length} logs recorded →
+              </p>
+            </Link>
+            <Link href="/finance" className="glass-card rounded-2xl p-5 hover:border-[#8B1E3F]/40">
+              <p className="text-xs font-bold uppercase text-[#6B5A60]">Team Payouts</p>
+              <p className="text-3xl font-black text-[#1F171A] mt-1">
+                {(data.payout_records || []).length}
+              </p>
+              <p className="text-xs text-[#8B1E3F] font-semibold mt-1">Settle &amp; Track →</p>
+            </Link>
+            <Link href="/finance" className="glass-pink rounded-2xl p-5 hover:border-[#8B1E3F]/40">
+              <p className="text-xs font-bold uppercase text-[#6E142C]">Custom UPI QR Links</p>
+              <p className="text-3xl font-black text-[#6E142C] mt-1">
+                {(data.custom_upi_links || []).length}
+              </p>
+              <p className="text-xs text-[#8B1E3F] font-semibold mt-1">Generate &amp; Verify →</p>
+            </Link>
+          </div>
+          <div className="glass-card rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-[#6E142C]">Account Manager Controls</h2>
+              <p className="text-xs text-[#6B5A60]">
+                Cashbook, 20% Agency Fund, Bike Petrol/KM Logs, Salaries/Payouts &amp; Custom UPI QR Verification. Lead/agreement scope edits remain locked to Super Admin &amp; Manager.
+              </p>
+            </div>
+            <Link
+              href="/finance"
+              className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold shadow"
+            >
+              Open Accounts &amp; UPI Console →
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="space-y-6">

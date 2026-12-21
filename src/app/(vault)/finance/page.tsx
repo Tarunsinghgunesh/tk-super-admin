@@ -20,6 +20,11 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import {
+  AgencyFundAndPayoutsPanel,
+  BikePetrolLogPanel,
+  CustomUpiLinkPanel,
+} from "@/components/FinanceOperationsPanels";
 import { useVault } from "@/components/VaultProvider";
 import {
   exportBrandedPdfReport,
@@ -82,6 +87,9 @@ const DEFAULT_FORM = (): EntryFormState => ({
 
 export default function FinanceCashbookPage() {
   const { data, refreshData, notify } = useVault();
+  const [financeTab, setFinanceTab] = useState<
+    "cashbook" | "agency_payouts" | "petrol" | "upi_links"
+  >("cashbook");
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "income" | "expense">("all");
@@ -409,9 +417,41 @@ export default function FinanceCashbookPage() {
 
   return (
     <AppShell
-      title="Finance / Cashbook"
-      subtitle="Daily Hisab-Kitab • Income, Expenses, Party Payments & Monthly Profit Ledger"
+      title="Finance, Agency Fund, Petrol & UPI"
+      subtitle="Cashbook • 20% Agency Fund & Team Payouts • Bike Petrol / KM Log • Custom UPI QR Links"
     >
+      <div className="no-print flex flex-wrap gap-2 mb-6">
+        {[
+          { id: "cashbook", label: "Cashbook Ledger" },
+          { id: "agency_payouts", label: "20% Agency Fund & Payouts" },
+          { id: "petrol", label: "Bike Petrol & KM Log" },
+          { id: "upi_links", label: "Custom UPI Link & QR" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() =>
+              setFinanceTab(tab.id as "cashbook" | "agency_payouts" | "petrol" | "upi_links")
+            }
+            className={`rounded-2xl px-4 py-2 text-xs font-bold transition ${
+              financeTab === tab.id
+                ? "bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white shadow"
+                : "bg-white border border-[#FDE2E7] text-[#6E142C] hover:bg-[#FFF1F3]"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {financeTab === "agency_payouts" ? (
+        <AgencyFundAndPayoutsPanel />
+      ) : financeTab === "petrol" ? (
+        <BikePetrolLogPanel />
+      ) : financeTab === "upi_links" ? (
+        <CustomUpiLinkPanel />
+      ) : (
+        <>
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -992,6 +1032,8 @@ export default function FinanceCashbookPage() {
             </form>
           </div>
         </div>
+      )}
+      </>
       )}
     </AppShell>
   );

@@ -13,5 +13,16 @@ export default async function VaultLayout({
     redirect("/login");
   }
 
-  return <VaultProvider>{children}</VaultProvider>;
+  return (
+    <VaultProvider
+      initialSession={{
+        email: session.email,
+        name: session.name,
+        role: session.role,
+        designation: session.designation,
+      }}
+    >
+      {children}
+    </VaultProvider>
+  );
 }

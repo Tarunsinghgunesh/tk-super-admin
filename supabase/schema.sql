@@ -371,3 +371,118 @@ ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS plans JSONB NOT NULL DEFA
 ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS lead_id TEXT;
 ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS invoice_date DATE NOT NULL DEFAULT CURRENT_DATE;
 ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS payments JSONB NOT NULL DEFAULT '[]'::JSONB;
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS prepared_by TEXT;
+
+ALTER TABLE public.agreements ADD COLUMN IF NOT EXISTS prepared_by TEXT;
+
+-- Expand team_tasks & cashbook_entries constraints for 5-member roster + workflow statuses
+ALTER TABLE public.team_tasks DROP CONSTRAINT IF EXISTS team_tasks_assignee_check;
+ALTER TABLE public.team_tasks ADD CONSTRAINT team_tasks_assignee_check
+  CHECK (assignee IN ('Tarun Singh', 'Krishna Lodhi', 'Dinesh Suman', 'Anirudh Singh', 'Prince'));
+
+ALTER TABLE public.team_tasks DROP CONSTRAINT IF EXISTS team_tasks_status_check;
+ALTER TABLE public.team_tasks ADD CONSTRAINT team_tasks_status_check
+  CHECK (status IN ('new', 'shoot', 'editing', 'review', 'delivered', 'paid', 'todo', 'in_progress', 'done'));
+
+ALTER TABLE public.team_tasks ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'normal'
+  CHECK (priority IN ('urgent', 'high', 'normal', 'low'));
+
+ALTER TABLE public.cashbook_entries DROP CONSTRAINT IF EXISTS cashbook_entries_category_check;
+ALTER TABLE public.cashbook_entries ADD CONSTRAINT cashbook_entries_category_check
+  CHECK (category IN (
+    'Client Payment', 'Hosting/Domain', 'Ads', 'Software/API',
+    'Equipment', 'Travel', 'Bike Petrol', 'Salary/Team', 'Agency Fund', 'Misc'
+  ));
+
+-- ---------------------------------------------------------------------------
+-- 13. Bike Petrol & Running KM Log (Dinesh Suman / Super Admin)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.bike_petrol_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  date DATE NOT NULL DEFAULT CURRENT_DATE,
+  rider TEXT NOT NULL CHECK (rider IN ('Tarun Singh', 'Krishna Lodhi', 'Dinesh Suman', 'Anirudh Singh', 'Prince')),
+  start_km NUMERIC(10, 1) NOT NULL DEFAULT 0,
+  end_km NUMERIC(10, 1) NOT NULL DEFAULT 0,
+  total_km NUMERIC(10, 1) NOT NULL DEFAULT 0,
+  petrol_inr NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  purpose TEXT NOT NULL DEFAULT '',
+  recorded_by TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- 14. Team Payouts & Salaries Ledger (20% Agency Fund tracked cleanly)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.payout_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_name TEXT NOT NULL CHECK (member_name IN ('Tarun Singh', 'Krishna Lodhi', 'Dinesh Suman', 'Anirudh Singh', 'Prince')),
+  payout_type TEXT NOT NULL DEFAULT 'commission' CHECK (payout_type IN ('commission', 'salary', 'reimbursement', 'bonus')),
+  vertical TEXT NOT NULL DEFAULT 'brandboost' CHECK (vertical IN ('tapserve', 'webcraft', 'brandboost', 'general')),
+  gross_reference_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  agency_fund_cut NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'paid')),
+  utr_ref TEXT,
+  approved_by TEXT,
+  paid_date DATE,
+  notes TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- 15. Custom Amount UPI Payment Links (Vault-only Generator)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.custom_upi_links (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_name TEXT NOT NULL,
+  client_phone TEXT,
+  client_email TEXT,
+  service_label TEXT NOT NULL,
+  vertical TEXT NOT NULL DEFAULT 'webcraft' CHECK (vertical IN ('tapserve', 'webcraft', 'brandboost')),
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+  upi_uri TEXT NOT NULL,
+  share_url TEXT NOT NULL,
+  reference_no TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified', 'settled')),
+  utr_ref TEXT,
+  created_by TEXT NOT NULL,
+  created_by_role TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.bike_petrol_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payout_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.custom_upi_links ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.bike_petrol_logs, public.payout_records, public.custom_upi_links FROM anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 16. Service-Aware Google Review Request Tracking (Idempotent Migration)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.inbox_messages ADD COLUMN IF NOT EXISTS google_review_sent_at TIMESTAMPTZ;
+ALTER TABLE public.inbox_messages ADD COLUMN IF NOT EXISTS review_service_tag TEXT;
+ALTER TABLE public.inbox_messages ADD COLUMN IF NOT EXISTS review_channel TEXT CHECK (review_channel IN ('whatsapp', 'email'));
+
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS google_review_sent_at TIMESTAMPTZ;
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS review_service_tag TEXT;
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS review_channel TEXT CHECK (review_channel IN ('whatsapp', 'email'));
+
+ALTER TABLE public.webcraft_clients ADD COLUMN IF NOT EXISTS google_review_sent_at TIMESTAMPTZ;
+ALTER TABLE public.brandboost_clients ADD COLUMN IF NOT EXISTS google_review_sent_at TIMESTAMPTZ;
+ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS google_review_sent_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS public.review_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_name TEXT NOT NULL,
+  contact_target TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'email')),
+  service_tag TEXT NOT NULL DEFAULT 'WebCraft',
+  review_url TEXT NOT NULL,
+  source_type TEXT CHECK (source_type IN ('inbox', 'invoice', 'client', 'manual')),
+  source_id TEXT,
+  sent_by TEXT NOT NULL,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_review_requests_sent ON public.review_requests (sent_at DESC);
+ALTER TABLE public.review_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.review_requests FROM anon, authenticated;

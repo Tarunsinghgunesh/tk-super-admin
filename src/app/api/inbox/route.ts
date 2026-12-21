@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeText } from "@/lib/sanitize";
@@ -7,7 +7,7 @@ import { updateInboxSchema } from "@/lib/validation";
 import { InboxMessage } from "@/types/vault";
 
 export async function PATCH(req: Request) {
-  const auth = await requireFounderSession();
+  const auth = await requireVaultRoles(["super_admin", "manager"], "managing leads & inbox");
   if (!auth.ok) return auth.response;
 
   let body: unknown;

@@ -7,15 +7,19 @@ import {
   Agreement,
   AppSettings,
   AuditLog,
+  BikePetrolLog,
   BrandBoostClient,
   CashbookEntry,
+  CustomUpiPaymentLink,
   InboxMessage,
   Invoice,
   Property,
   PushSubscriptionRecord,
   QrScanEvent,
   QuickLink,
+  ReviewRequestRecord,
   TapServeLedgerEntry,
+  TeamPayoutRecord,
   TeamTask,
   VaultDatabase,
   WebCraftClient,
@@ -107,6 +111,18 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     agreements: rawDb.agreements ?? seed.agreements,
     inbox_messages: rawDb.inbox_messages ?? seed.inbox_messages,
     team_tasks: rawDb.team_tasks ?? seed.team_tasks,
+    bike_petrol_logs: Array.isArray(rawDb.bike_petrol_logs)
+      ? rawDb.bike_petrol_logs
+      : seed.bike_petrol_logs,
+    payout_records: Array.isArray(rawDb.payout_records)
+      ? rawDb.payout_records
+      : seed.payout_records,
+    custom_upi_links: Array.isArray(rawDb.custom_upi_links)
+      ? rawDb.custom_upi_links
+      : seed.custom_upi_links,
+    review_requests: Array.isArray(rawDb.review_requests)
+      ? rawDb.review_requests
+      : [],
     quick_links: rawDb.quick_links ?? seed.quick_links,
     push_subscriptions: rawDb.push_subscriptions ?? seed.push_subscriptions,
     cashbook_entries: Array.isArray(rawDb.cashbook_entries)
@@ -177,6 +193,10 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     agrRes,
     inboxRes,
     tasksRes,
+    petrolRes,
+    payoutsRes,
+    upiLinksRes,
+    reviewsRes,
     linksRes,
     pushRes,
     cashbookRes,
@@ -192,6 +212,10 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     sb.from("agreements").select("*").order("created_at", { ascending: false }),
     sb.from("inbox_messages").select("*").order("created_at", { ascending: false }),
     sb.from("team_tasks").select("*").order("created_at", { ascending: false }),
+    sb.from("bike_petrol_logs").select("*").order("date", { ascending: false }),
+    sb.from("payout_records").select("*").order("created_at", { ascending: false }),
+    sb.from("custom_upi_links").select("*").order("created_at", { ascending: false }),
+    sb.from("review_requests").select("*").order("sent_at", { ascending: false }).limit(200),
     sb.from("quick_links").select("*").order("created_at", { ascending: false }),
     sb.from("push_subscriptions").select("*").order("created_at", { ascending: false }),
     sb.from("cashbook_entries").select("*").order("entry_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -210,6 +234,10 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     agreements: (agrRes.data as Agreement[]) || [],
     inbox_messages: (inboxRes.data as InboxMessage[]) || [],
     team_tasks: (tasksRes.data as TeamTask[]) || [],
+    bike_petrol_logs: petrolRes.error ? fallback.bike_petrol_logs : ((petrolRes.data as BikePetrolLog[]) || []),
+    payout_records: payoutsRes.error ? fallback.payout_records : ((payoutsRes.data as TeamPayoutRecord[]) || []),
+    custom_upi_links: upiLinksRes.error ? fallback.custom_upi_links : ((upiLinksRes.data as CustomUpiPaymentLink[]) || []),
+    review_requests: reviewsRes.error ? [] : ((reviewsRes.data as ReviewRequestRecord[]) || []),
     quick_links: (linksRes.data as QuickLink[]) || [],
     push_subscriptions: (pushRes.data as PushSubscriptionRecord[]) || [],
     cashbook_entries: cashbookRes.error ? [] : ((cashbookRes.data as CashbookEntry[]) || []),

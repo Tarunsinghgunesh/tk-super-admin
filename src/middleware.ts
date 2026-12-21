@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { canAccessRoute } from "@/lib/rbac";
 import { SESSION_COOKIE_NAME, verifySessionTokenEdge } from "@/lib/session-edge";
 
 const PUBLIC_PATHS = [
@@ -14,8 +15,14 @@ const PUBLIC_PREFIXES = [
   "/api/public/",
   "/api/webhooks/",
   "/r/",
+  "/images/",
   "/_next/",
 ];
+
+function attachNoIndex(res: NextResponse): NextResponse {
+  res.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  return res;
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -24,7 +31,7 @@ export async function middleware(request: NextRequest) {
     PUBLIC_PATHS.includes(pathname) ||
     PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   ) {
-    return NextResponse.next();
+    return attachNoIndex(NextResponse.next());
   }
 
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -32,19 +39,26 @@ export async function middleware(request: NextRequest) {
 
   if (!session) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json(
-        { error: "Unauthorized: Authentication required." },
-        { status: 401 }
+      return attachNoIndex(
+        NextResponse.json(
+          { error: "Unauthorized: @tkwebsolutions.in session required." },
+          { status: 401 }
+        )
       );
     }
     const loginUrl = new URL("/login", request.url);
     if (pathname !== "/") {
       loginUrl.searchParams.set("next", pathname);
     }
-    return NextResponse.redirect(loginUrl);
+    return attachNoIndex(NextResponse.redirect(loginUrl));
   }
 
-  return NextResponse.next();
+  // Enforce Role-Based Access Control on protected pages
+  if (!pathname.startsWith("/api/") && !canAccessRoute(session.role, pathname)) {
+    return attachNoIndex(NextResponse.redirect(new URL("/", request.url)));
+  }
+
+  return attachNoIndex(NextResponse.next());
 }
 
 export const config = {

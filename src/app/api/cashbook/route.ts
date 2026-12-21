@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
@@ -16,7 +16,10 @@ function formatZodIssues(err: { flatten: () => { fieldErrors: Record<string, str
 
 export async function GET() {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(
+      ["super_admin", "account_manager"],
+      "viewing cashbook & agency fund"
+    );
     if (!auth.ok) return auth.response;
 
     const db = await loadVaultSnapshot();
@@ -32,7 +35,10 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(
+      ["super_admin", "account_manager"],
+      "viewing cashbook & agency fund"
+    );
     if (!auth.ok) return auth.response;
 
     let body: unknown;
@@ -105,7 +111,10 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(
+      ["super_admin", "account_manager"],
+      "viewing cashbook & agency fund"
+    );
     if (!auth.ok) return auth.response;
 
     let body: unknown;
@@ -204,7 +213,10 @@ export async function PUT(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(
+      ["super_admin", "account_manager"],
+      "viewing cashbook & agency fund"
+    );
     if (!auth.ok) return auth.response;
 
     const url = new URL(req.url);

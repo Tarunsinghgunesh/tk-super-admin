@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { createInvoiceViewToken } from "@/lib/invoiceToken";
 import { sendInvoiceEmailSchema } from "@/lib/validation";
 
 export async function POST(req: Request) {
-  const auth = await requireFounderSession();
+  const auth = await requireVaultRoles(
+    ["super_admin", "manager", "account_manager"],
+    "creating invoice share links"
+  );
   if (!auth.ok) return auth.response;
 
   let body: unknown;

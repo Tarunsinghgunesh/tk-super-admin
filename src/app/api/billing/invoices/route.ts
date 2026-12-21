@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
@@ -22,7 +22,7 @@ function formatZodIssues(err: { flatten: () => { fieldErrors: Record<string, str
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(["super_admin", "manager"], "creating invoices");
     if (!auth.ok) return auth.response;
 
     let body: unknown;
@@ -118,6 +118,7 @@ export async function POST(req: Request) {
           total_amount: totalAmount,
           payment_status: derivedStatus,
           due_date: dueDate,
+          prepared_by: `${auth.session.name}, ${auth.session.designation}`,
           notes: sanitizeText(d.notes || "", 1000),
         };
         const { data, error } = await sb.from("invoices").insert(insertPayload).select().single();
@@ -150,6 +151,7 @@ export async function POST(req: Request) {
           total_amount: totalAmount,
           payment_status: derivedStatus,
           due_date: dueDate,
+          prepared_by: `${auth.session.name}, ${auth.session.designation}`,
           notes: sanitizeText(d.notes || "", 1000),
           created_at: new Date().toISOString(),
         };
@@ -193,7 +195,10 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    const auth = await requireFounderSession();
+    const auth = await requireVaultRoles(
+      ["super_admin", "account_manager"],
+      "updating or settling invoices"
+    );
     if (!auth.ok) return auth.response;
 
     let body: unknown;

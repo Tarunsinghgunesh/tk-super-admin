@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { renderPrintableInvoiceHtml } from "@/lib/invoiceHtml";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { loadVaultSnapshot, recordAuditLog } from "@/lib/db";
 import { createInvoiceViewToken } from "@/lib/invoiceToken";
 import { getClientIp } from "@/lib/rateLimit";
@@ -21,7 +21,10 @@ function formatINR(v: number): string {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireFounderSession();
+  const auth = await requireVaultRoles(
+    ["super_admin", "manager", "account_manager"],
+    "sending invoice emails"
+  );
   if (!auth.ok) return auth.response;
 
   let body: unknown;

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { BellRing, Loader2, Mail, MessageCircle, Sparkles } from "lucide-react";
+import { BellRing, Loader2, Mail, MessageCircle, Sparkles, Star } from "lucide-react";
 import {
   buildWhatsAppAdvanceUrl,
   buildWhatsAppInvoiceUrl,
@@ -33,7 +33,7 @@ export function ClientCommunicationActions({
   showAdvanceActions?: boolean;
 }) {
   const [sending, setSending] = useState<
-    "invoice" | "reminder" | "advance_mail" | "wa" | "advance_wa" | null
+    "invoice" | "reminder" | "advance_mail" | "wa" | "advance_wa" | "review_wa" | "review_mail" | null
   >(null);
   const { due } = computeInvoiceTotals(invoice);
   const advanceAmount = computeAdvanceAmount(invoice);
@@ -128,6 +128,59 @@ export function ClientCommunicationActions({
           : buildWhatsAppInvoiceUrl(invoice, settings, pdfUrl);
     if (url) {
       window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }
+
+  async function sendGoogleReview(channel: "whatsapp" | "email") {
+    const target = channel === "whatsapp" ? invoice.client_phone : invoice.client_email;
+    if (!target) {
+      notify(
+        channel === "whatsapp" ? "Phone Missing" : "Email Missing",
+        `Add client's ${channel === "whatsapp" ? "WhatsApp number" : "email address"} first.`,
+        "error"
+      );
+      return;
+    }
+    const serviceTag =
+      invoice.items?.[0]?.service ||
+      (invoice.vertical === "tapserve"
+        ? "TapServe"
+        : invoice.vertical === "brandboost"
+          ? "BrandBoost"
+          : "WebCraft");
+    setSending(channel === "whatsapp" ? "review_wa" : "review_mail");
+    try {
+      const res = await fetch("/api/reviews/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          client_name: invoice.client_name,
+          contact_target: target,
+          channel,
+          service_tag: serviceTag,
+          source_type: "invoice",
+          source_id: invoice.id,
+        }),
+      });
+      const parsed = await parseApiResponse<{ waUrl?: string }>(res);
+      if (!parsed.ok) {
+        notify("Review Link Failed", parsed.error || "Could not prepare review request.", "error");
+        return;
+      }
+      if (channel === "whatsapp" && parsed.data.waUrl) {
+        window.open(parsed.data.waUrl, "_blank", "noopener,noreferrer");
+      }
+      notify(
+        "Google Review Request Logged",
+        `${serviceTag} review link dispatched via ${channel.toUpperCase()}.`,
+        "success",
+        true
+      );
+      if (onDone) await onDone();
+    } catch {
+      notify("Network Error", "Could not reach /api/reviews/send", "error");
+    } finally {
+      setSending(null);
     }
   }
 
@@ -229,6 +282,38 @@ export function ClientCommunicationActions({
             </>
           )}
         </>
+      )}
+
+      <button
+        type="button"
+        disabled={sending !== null}
+        onClick={() => sendGoogleReview("whatsapp")}
+        className={`${btnCls} bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 disabled:opacity-50`}
+        title="Send service-aware Google Review link on WhatsApp"
+      >
+        {sending === "review_wa" ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <Star className="h-3 w-3 text-amber-600" />
+        )}
+        <span>{invoice.google_review_sent_at ? "Review WA ✓" : "Review WA"}</span>
+      </button>
+
+      {invoice.client_email && (
+        <button
+          type="button"
+          disabled={sending !== null}
+          onClick={() => sendGoogleReview("email")}
+          className={`${btnCls} bg-white border border-[#F3C6D0] hover:bg-[#FFF1F3] text-[#6E142C] disabled:opacity-50`}
+          title="Email service-aware Google Review link via Resend"
+        >
+          {sending === "review_mail" ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <Star className="h-3 w-3 text-[#8B1E3F]" />
+          )}
+          <span>Review Mail</span>
+        </button>
       )}
     </div>
   );

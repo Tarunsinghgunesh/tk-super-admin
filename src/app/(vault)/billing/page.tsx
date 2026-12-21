@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
+import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -27,7 +28,58 @@ const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 function BillingStudioInner() {
   const searchParams = useSearchParams();
-  const { data, loading, refreshData, notify } = useVault();
+  const { data, permissions, loading, refreshData, notify } = useVault();
+
+  const existingClientOptions = React.useMemo(() => {
+    if (!data) return [];
+    const list: Array<{
+      key: string;
+      label: string;
+      vertical: VerticalType;
+      client_name: string;
+      business_name: string;
+      email: string;
+      phone: string;
+      lead_id: string;
+    }> = [];
+    for (const c of data.webcraft_clients || []) {
+      list.push({
+        key: `wc-${c.id}`,
+        label: `[WebCraft] ${c.business_name} — ${c.client_name}`,
+        vertical: "webcraft",
+        client_name: c.client_name,
+        business_name: c.business_name,
+        email: c.email || "",
+        phone: c.phone || "",
+        lead_id: c.lead_id || "",
+      });
+    }
+    for (const c of data.brandboost_clients || []) {
+      list.push({
+        key: `bb-${c.id}`,
+        label: `[BrandBoost] ${c.business_name} — ${c.client_name}`,
+        vertical: "brandboost",
+        client_name: c.client_name,
+        business_name: c.business_name,
+        email: c.email || "",
+        phone: c.phone || "",
+        lead_id: c.lead_id || "",
+      });
+    }
+    for (const p of data.properties || []) {
+      list.push({
+        key: `ts-${p.id}`,
+        label: `[TapServe] ${p.name} (${p.city})`,
+        vertical: "tapserve",
+        client_name: p.name,
+        business_name: p.name,
+        email: p.contact_email || "",
+        phone: p.contact_phone || "",
+        lead_id: "",
+      });
+    }
+    return list;
+  }, [data]);
 
   const [activeTab, setActiveTab] = useState<"invoices" | "agreements">("invoices");
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
@@ -435,27 +487,31 @@ function BillingStudioInner() {
                 <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
                 Export PDF
               </button>
-              <button
-                onClick={() => {
-                  setInvForm((f) => ({
-                    ...f,
-                    gst_rate: data.settings.default_gst_rate ?? 0,
-                    notes: `Payable via UPI to ${data.settings.default_upi_vpa} or bank transfer.`,
-                  }));
-                  setInvoiceModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
-              >
-                <Plus className="h-4 w-4" />
-                New Invoice
-              </button>
-              <button
-                onClick={() => setAgreementModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#8B1E3F] text-[#8B1E3F] hover:bg-[#FFF1F3] px-4 py-2 text-xs font-bold"
-              >
-                <Plus className="h-4 w-4" />
-                New Agreement
-              </button>
+              {permissions.canCreateDocs && (
+                <>
+                  <button
+                    onClick={() => {
+                      setInvForm((f) => ({
+                        ...f,
+                        gst_rate: data.settings.default_gst_rate ?? 0,
+                        notes: `Payable via UPI to ${data.settings.default_upi_vpa} or bank transfer.`,
+                      }));
+                      setInvoiceModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
+                  >
+                    <Plus className="h-4 w-4" />
+                    New Invoice
+                  </button>
+                  <button
+                    onClick={() => setAgreementModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#8B1E3F] text-[#8B1E3F] hover:bg-[#FFF1F3] px-4 py-2 text-xs font-bold"
+                  >
+                    <Plus className="h-4 w-4" />
+                    New Agreement
+                  </button>
+                </>
+              )}
             </div>
           </div>
 
@@ -669,13 +725,36 @@ function BillingStudioInner() {
                       </div>
 
                       <div className="pt-8 border-t border-[#FDE2E7] flex flex-wrap items-end justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-extrabold italic text-[#8B1E3F]">
-                            {data.settings.founder_name}
-                          </p>
-                          <p className="text-[10px] font-bold uppercase text-[#6B5A60] border-t border-[#FDE2E7] pt-1">
-                            For {data.settings.company_name} ({data.settings.gst_udyam_note})
-                          </p>
+                        <div className="flex items-center gap-4">
+                          <div>
+                            <Image
+                              src="/images/signature.webp"
+                              alt="Tarun Singh Signature"
+                              width={120}
+                              height={42}
+                              className="h-10 w-auto object-contain mb-1"
+                            />
+                            <p className="text-sm font-extrabold text-[#6E142C]">
+                              {data.settings.founder_name}
+                            </p>
+                            <p className="text-[10px] font-bold uppercase text-[#6B5A60] border-t border-[#FDE2E7] pt-1">
+                              For {data.settings.company_name} ({data.settings.gst_udyam_note})
+                            </p>
+                            {selectedAgreement.prepared_by && (
+                              <p className="text-[10px] font-bold text-[#8B1E3F] mt-1">
+                                Prepared By: {selectedAgreement.prepared_by}
+                              </p>
+                            )}
+                          </div>
+                          <svg width="68" height="68" viewBox="0 0 100 100" className="shrink-0">
+                            <circle cx="50" cy="50" r="44" fill="#FFFFFF" stroke="#8B1E3F" strokeWidth="2.5" />
+                            <circle cx="50" cy="50" r="38" fill="none" stroke="#8B1E3F" strokeWidth="1" strokeDasharray="3 2" />
+                            <circle cx="50" cy="50" r="24" fill="#FFF1F3" stroke="#8B1E3F" strokeWidth="1.5" />
+                            <text x="50" y="21" textAnchor="middle" fill="#8B1E3F" fontSize="6.5" fontWeight="800" letterSpacing="1">TK WEB SOLUTIONS</text>
+                            <text x="50" y="51" textAnchor="middle" fill="#6E142C" fontSize="14" fontWeight="900">TK</text>
+                            <text x="50" y="61" textAnchor="middle" fill="#8B1E3F" fontSize="6.5" fontWeight="800">VERIFIED</text>
+                            <text x="50" y="84" textAnchor="middle" fill="#8B1E3F" fontSize="6" fontWeight="800" letterSpacing="0.8">BHARATPUR • RJ</text>
+                          </svg>
                         </div>
                         <div className="text-right">
                           <p className="text-sm font-bold text-[#1F171A]">
@@ -721,6 +800,36 @@ function BillingStudioInner() {
                 <span>{invError}</span>
               </div>
             )}
+
+            <div className="rounded-2xl bg-[#FFF8F9] border border-[#FDE2E7] p-3">
+              <label className="block text-[10px] font-bold uppercase text-[#8B1E3F] mb-1">
+                Load Existing Vault Client (or enter manually below)
+              </label>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const chosen = existingClientOptions.find((o) => o.key === e.target.value);
+                  if (!chosen) return;
+                  setInvForm((f) => ({
+                    ...f,
+                    vertical: chosen.vertical,
+                    client_name: chosen.client_name,
+                    business_name: chosen.business_name,
+                    client_email: chosen.email,
+                    client_phone: chosen.phone,
+                    lead_id: chosen.lead_id,
+                  }));
+                }}
+                className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-semibold text-[#1F171A]"
+              >
+                <option value="">-- New Client (Manual Entry) --</option>
+                {existingClientOptions.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -951,6 +1060,34 @@ function BillingStudioInner() {
                 <span>{agrError}</span>
               </div>
             )}
+            <div className="rounded-2xl bg-[#FFF8F9] border border-[#FDE2E7] p-3">
+              <label className="block text-[10px] font-bold uppercase text-[#8B1E3F] mb-1">
+                Select Existing Vault Client (or Manual Entry)
+              </label>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const chosen = existingClientOptions.find((o) => o.key === e.target.value);
+                  if (!chosen) return;
+                  setAgrForm((f) => ({
+                    ...f,
+                    vertical: chosen.vertical,
+                    client_name: chosen.client_name,
+                    business_name: chosen.business_name,
+                    client_email: chosen.email,
+                    client_phone: chosen.phone,
+                  }));
+                }}
+                className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-semibold text-[#1F171A]"
+              >
+                <option value="">-- New Client (Manual Entry) --</option>
+                {existingClientOptions.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">

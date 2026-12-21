@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import {
   attachSessionCookie,
   createEmailOtpChallenge,
-  createFounderSessionToken,
-  isWhitelistedEmail,
+  createTeamSessionToken,
+  isAuthorizedDomainEmail,
   validateAuthEnvironment,
   verifyAdminPasscode,
   verifyEmailOtpChallenge,
@@ -19,13 +19,13 @@ import { sanitizeEmail } from "@/lib/sanitize";
 import { loginSchema } from "@/lib/validation";
 
 const MAX_FAILED_ATTEMPTS = 5;
-const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const WINDOW_MS = 15 * 60 * 1000;
 
 async function safeAuditLog(entry: Parameters<typeof recordAuditLog>[0]): Promise<void> {
   try {
     await recordAuditLog(entry);
   } catch (err) {
-    console.error("[LOGIN_AUDIT_ERROR]", err);
+    console.error("[LOGIN_AUDIT_ERROR]", err instanceof Error ? err.message : "unknown");
   }
 }
 
@@ -33,11 +33,8 @@ export async function POST(req: Request) {
   try {
     const missingEnv = validateAuthEnvironment();
     if (missingEnv.length > 0) {
-      console.error("[LOGIN_ENV_MISSING]", missingEnv);
       return NextResponse.json(
-        {
-          error: `Server misconfigured. Missing environment variable(s): ${missingEnv.join(", ")}`,
-        },
+        { error: "Server authentication configuration incomplete." },
         { status: 500 }
       );
     }
@@ -67,40 +64,35 @@ export async function POST(req: Request) {
 
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Validation failed.", details: parsed.error.flatten() },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Validation failed." }, { status: 400 });
     }
 
-    const { email, mode, credential, website_hp } = parsed.data;
+    const { email, mode, credential, challengeToken, website_hp } = parsed.data;
 
-    // Anti-bot honeypot check
     if (website_hp && website_hp.trim().length > 0) {
       recordFailedAttempt(rateKey, WINDOW_MS);
-      await safeAuditLog({
-        actor: "Unknown (Bot Trap)",
-        action: "LOGIN_HONEYPOT_TRIGGERED",
-        target: sanitizeEmail(email),
-        new_value: "Blocked automated submission",
-        ip_address: ip,
-      });
       return NextResponse.json({ error: "Access denied." }, { status: 403 });
     }
 
     const cleanEmail = sanitizeEmail(email);
-    if (!isWhitelistedEmail(cleanEmail)) {
+
+    // Strict domain + team roster enforcement: reject non-@tkwebsolutions.in with HTTP 403
+    const member = isAuthorizedDomainEmail(cleanEmail);
+    if (!member) {
       recordFailedAttempt(rateKey, WINDOW_MS);
       await safeAuditLog({
-        actor: cleanEmail,
-        action: "LOGIN_DENIED_NON_WHITELIST",
+        actor: cleanEmail || "anonymous",
+        action: "LOGIN_REJECTED_NON_DOMAIN_403",
         target: "TK Super Admin Vault",
-        new_value: "Non-whitelisted email rejected",
+        new_value: "Rejected non-@tkwebsolutions.in login attempt",
         ip_address: ip,
       });
       return NextResponse.json(
-        { error: "Invalid credentials or unauthorized founder email." },
-        { status: 401 }
+        {
+          error:
+            "403 Forbidden: Access restricted strictly to authorized @tkwebsolutions.in team accounts.",
+        },
+        { status: 403 }
       );
     }
 
@@ -113,13 +105,13 @@ export async function POST(req: Request) {
         );
       }
 
-      const { code } = createEmailOtpChallenge(cleanEmail);
+      const { code, challengeToken: nextChallenge } = createEmailOtpChallenge(cleanEmail);
       const resendKey = process.env.RESEND_API_KEY?.trim();
       let delivery: "resend" | "console" = "console";
 
       if (resendKey) {
         const alertsFrom =
-          process.env.EMAIL_ALERTS_FROM?.trim() || "TK Vault <alerts@tkwebsolutions.in>";
+          process.env.EMAIL_ALERTS_FROM?.trim() || "TK Vault <hello@tkwebsolutions.in>";
         try {
           const res = await fetch("https://api.resend.com/emails", {
             method: "POST",
@@ -130,84 +122,97 @@ export async function POST(req: Request) {
             body: JSON.stringify({
               from: alertsFrom,
               to: [cleanEmail],
-              reply_to: "billing@tkwebsolutions.in",
-              subject: "Your TK Vault One-Time Login Code",
-              text: `Your TK Super Admin OS verification code is ${code}. It expires in 10 minutes.`,
+              reply_to: "support@tkwebsolutions.in",
+              subject: `[TK Vault OTP] Verification Code for ${member.name} (5 Min)`,
+              text: `Namaste ${member.name},\n\nYour TK Vault 6-digit verification OTP is: ${code}\nRole: ${member.designation}\nExpires in 5 minutes.\nRequest IP: ${ip}`,
             }),
           });
           if (res.ok) delivery = "resend";
-        } catch (err) {
-          console.error("[LOGIN_RESEND_ERROR]", err);
+        } catch {
           delivery = "console";
         }
       }
 
-      if (delivery === "console") {
-        console.info(`[TK-VAULT-OTP] Founder Email OTP for ${cleanEmail}: ${code}`);
+      if (delivery === "console" && process.env.NODE_ENV !== "production") {
+        console.info(`[TK-VAULT-DEV-OTP] ${cleanEmail} -> ${code}`);
       }
 
       await safeAuditLog({
-        actor: cleanEmail,
+        actor: `${member.name} (${cleanEmail})`,
         action: "LOGIN_OTP_REQUESTED",
         target: "TK Super Admin Vault",
-        new_value: `Delivered via ${delivery}`,
+        new_value: `Role: ${member.role} | Delivered via ${delivery}`,
         ip_address: ip,
       });
 
       return NextResponse.json({
         ok: true,
+        challengeToken: nextChallenge,
+        roleLabel: `${member.name} — ${member.designation}`,
         message:
           delivery === "resend"
-            ? "6-digit OTP sent to your whitelisted founder email."
-            : "6-digit OTP generated (check server terminal log in local dev).",
+            ? `6-digit OTP dispatched to ${cleanEmail} (valid for 5 minutes).`
+            : `6-digit OTP generated for ${cleanEmail} (check dev server terminal).`,
       });
     }
 
     if (!credential || credential.trim().length < 4) {
       recordFailedAttempt(rateKey, WINDOW_MS);
-      return NextResponse.json({ error: "Credential is required." }, { status: 400 });
+      return NextResponse.json({ error: "Verification code is required." }, { status: 400 });
     }
 
-    const verified =
-      mode === "passcode"
-        ? verifyAdminPasscode(credential)
-        : verifyEmailOtpChallenge(cleanEmail, credential);
+    let verified = false;
+    if (mode === "passcode") {
+      // Emergency backup passcode permitted ONLY for Super Admin (@tkwebsolutions.in founder account)
+      if (member.role !== "super_admin") {
+        return NextResponse.json(
+          { error: "Please use Email OTP verification for team member sign-in." },
+          { status: 403 }
+        );
+      }
+      verified = verifyAdminPasscode(credential);
+    } else {
+      verified = verifyEmailOtpChallenge(cleanEmail, credential, challengeToken);
+    }
 
     if (!verified) {
       recordFailedAttempt(rateKey, WINDOW_MS);
       await safeAuditLog({
-        actor: cleanEmail,
+        actor: `${member.name} (${cleanEmail})`,
         action: "LOGIN_FAILED",
         target: "TK Super Admin Vault",
         new_value: `Failed ${mode} verification`,
         ip_address: ip,
       });
       return NextResponse.json(
-        { error: "Invalid credentials or expired OTP." },
+        { error: "Invalid verification code or expired 5-minute OTP." },
         { status: 401 }
       );
     }
 
     clearRateLimit(rateKey);
-    const token = await createFounderSessionToken(cleanEmail);
+    const token = await createTeamSessionToken(member, cleanEmail);
     const response = NextResponse.json({
       ok: true,
-      user: { email: cleanEmail, name: "Tarun Singh" },
+      user: {
+        email: cleanEmail,
+        name: member.name,
+        role: member.role,
+        designation: member.designation,
+      },
     });
     attachSessionCookie(response, token, req);
 
     await safeAuditLog({
-      actor: "Tarun Singh",
+      actor: `${member.name} (${member.designation})`,
       action: "LOGIN_SUCCESS",
       target: "TK Super Admin Vault",
-      new_value: `Authenticated via ${mode}`,
+      new_value: `Authenticated (${member.role}) via ${mode}`,
       ip_address: ip,
     });
 
     return response;
-  } catch (err) {
-    console.error("[LOGIN_ERROR]", err);
-    const message = err instanceof Error ? err.message : "Server error";
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Authentication server error." }, { status: 500 });
   }
 }

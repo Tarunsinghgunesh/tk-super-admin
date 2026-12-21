@@ -4,8 +4,18 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "TK Super Admin OS | vault.tkwebsolutions.in",
   description:
-    "Founder's Command Center for TK Web Solutions — TapServe, WebCraft & BrandBoost",
+    "Internal Zero-Trust Role-Based Command Vault for TK Web Solutions",
   manifest: "/manifest.json",
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+    googleBot: {
+      index: false,
+      follow: false,
+      noimageindex: true,
+    },
+  },
   icons: {
     icon: "/icon-192.png",
     apple: "/icon-192.png",

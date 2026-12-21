@@ -1,3 +1,5 @@
+import type { VaultRole } from "@/lib/rbac";
+
 export type VerticalType = "tapserve" | "webcraft" | "brandboost";
 
 export type PropertyStatus = "active" | "suspended" | "trial";
@@ -14,7 +16,9 @@ export type CashbookCategory =
   | "Software/API"
   | "Equipment"
   | "Travel"
+  | "Bike Petrol"
   | "Salary/Team"
+  | "Agency Fund"
   | "Misc";
 export type CashbookPaymentMode = "upi" | "cash" | "bank";
 
@@ -169,6 +173,7 @@ export interface Invoice {
   client_address: string | null;
   lead_id: string | null;
   invoice_date: string;
+  prepared_by?: string;
   items: InvoiceLineItem[];
   payments: PaymentTransaction[];
   subtotal: number;
@@ -179,6 +184,9 @@ export interface Invoice {
   payment_status: "unpaid" | "partial" | "paid" | "overdue";
   due_date: string;
   notes: string;
+  google_review_sent_at?: string | null;
+  review_service_tag?: string | null;
+  review_channel?: "whatsapp" | "email" | null;
   created_at: string;
 }
 
@@ -191,6 +199,7 @@ export interface Agreement {
   client_email: string | null;
   client_phone: string | null;
   client_address: string | null;
+  prepared_by?: string;
   title: string;
   scope_items: string[];
   contract_value: number;
@@ -217,10 +226,31 @@ export interface InboxMessage {
   is_read: boolean;
   reply_notes: string;
   status: "open" | "replied" | "archived";
+  google_review_sent_at?: string | null;
+  review_service_tag?: string | null;
+  review_channel?: "whatsapp" | "email" | null;
   created_at: string;
 }
 
-export type TeamMember = "Tarun Singh" | "Anirudh Singh" | "Krishna Lodhi";
+export type TeamMember =
+  | "Tarun Singh"
+  | "Krishna Lodhi"
+  | "Dinesh Suman"
+  | "Anirudh Singh"
+  | "Prince";
+
+export type TaskWorkflowStatus =
+  | "new"
+  | "shoot"
+  | "editing"
+  | "review"
+  | "delivered"
+  | "paid"
+  | "todo"
+  | "in_progress"
+  | "done";
+
+export type TaskPriority = "urgent" | "high" | "normal" | "low";
 
 export interface TeamTask {
   id: string;
@@ -228,11 +258,59 @@ export interface TeamTask {
   description: string;
   assignee: TeamMember;
   vertical: VerticalType | "internal";
-  status: "todo" | "in_progress" | "review" | "done";
+  priority?: TaskPriority;
+  status: TaskWorkflowStatus;
   needs_approval: boolean;
   approved_by: string | null;
   approved_at: string | null;
   due_date: string;
+  created_at: string;
+}
+
+export interface BikePetrolLog {
+  id: string;
+  date: string;
+  rider: TeamMember;
+  start_km: number;
+  end_km: number;
+  total_km: number;
+  petrol_inr: number;
+  purpose: string;
+  recorded_by: string;
+  created_at: string;
+}
+
+export interface TeamPayoutRecord {
+  id: string;
+  member_name: TeamMember;
+  payout_type: "commission" | "salary" | "reimbursement" | "bonus";
+  vertical: VerticalType | "general";
+  gross_reference_amount: number;
+  agency_fund_cut: number;
+  amount: number;
+  status: "pending" | "approved" | "paid";
+  utr_ref: string | null;
+  approved_by: string | null;
+  paid_date: string | null;
+  notes: string;
+  created_at: string;
+}
+
+export interface CustomUpiPaymentLink {
+  id: string;
+  client_name: string;
+  client_phone: string | null;
+  client_email: string | null;
+  service_label: string;
+  vertical: VerticalType;
+  amount: number;
+  upi_uri: string;
+  share_url: string;
+  reference_no: string;
+  status: "pending" | "verified" | "settled";
+  utr_ref: string | null;
+  created_by: string;
+  created_by_role: VaultRole;
   created_at: string;
 }
 
@@ -266,6 +344,19 @@ export interface AuditLog {
   created_at: string;
 }
 
+export interface ReviewRequestRecord {
+  id: string;
+  client_name: string;
+  contact_target: string;
+  channel: "whatsapp" | "email";
+  service_tag: string;
+  review_url: string;
+  source_type?: "inbox" | "invoice" | "client" | "manual" | null;
+  source_id?: string | null;
+  sent_by: string;
+  sent_at: string;
+}
+
 export interface VaultDatabase {
   settings: AppSettings;
   properties: Property[];
@@ -277,6 +368,10 @@ export interface VaultDatabase {
   agreements: Agreement[];
   inbox_messages: InboxMessage[];
   team_tasks: TeamTask[];
+  bike_petrol_logs: BikePetrolLog[];
+  payout_records: TeamPayoutRecord[];
+  custom_upi_links: CustomUpiPaymentLink[];
+  review_requests: ReviewRequestRecord[];
   quick_links: QuickLink[];
   push_subscriptions: PushSubscriptionRecord[];
   audit_logs: AuditLog[];

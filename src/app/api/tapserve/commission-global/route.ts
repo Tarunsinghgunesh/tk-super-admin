@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { requireFounderSession } from "@/lib/auth";
+import { requireVaultRoles } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { globalCommissionSchema } from "@/lib/validation";
 
 export async function POST(req: Request) {
-  const auth = await requireFounderSession();
+  const auth = await requireVaultRoles(["super_admin"], "updating global TapServe commission");
   if (!auth.ok) return auth.response;
 
   let body: unknown;
