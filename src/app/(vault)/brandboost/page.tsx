@@ -808,6 +808,8 @@ export default function BrandBoostPage() {
                       notify={notify}
                       compact
                       showAdvanceActions
+                      sourceType="client"
+                      clientTable="brandboost_clients"
                     />
                   </div>
 

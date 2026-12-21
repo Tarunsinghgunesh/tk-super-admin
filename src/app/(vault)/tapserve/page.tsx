@@ -1051,6 +1051,8 @@ export default function TapServePage() {
                       notify={notify}
                       compact
                       showAdvanceActions
+                      sourceType="client"
+                      clientTable="properties"
                     />
                   </div>
                 </div>

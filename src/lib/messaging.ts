@@ -1,5 +1,3 @@
-"use client";
-
 import {
   AppSettings,
   BrandBoostClient,
@@ -11,6 +9,8 @@ import {
 function formatINR(v: number): string {
   return `₹${Math.round(v).toLocaleString("en-IN")}`;
 }
+
+export const DEFAULT_GOOGLE_REVIEW_URL = "https://g.page/r/CcyzR1ERbtXcECE/review";
 
 export function normalizeIndianWhatsAppPhone(phone?: string | null): string {
   const digits = (phone || "").replace(/\D/g, "");
@@ -302,6 +302,7 @@ export function webcraftToInvoice(c: WebCraftClient, settings: AppSettings): Inv
           : "unpaid",
     due_date: c.renewal_date,
     notes: `Domain: ${c.domain} • Payable via UPI to ${settings.default_upi_vpa}`,
+    google_review_sent_at: c.google_review_sent_at ?? null,
     created_at: c.created_at,
   };
 }
@@ -357,6 +358,7 @@ export function brandboostToInvoice(c: BrandBoostClient, settings: AppSettings):
           : "unpaid",
     due_date: new Date().toISOString().slice(0, 10),
     notes: c.campaign_notes || `Payable via UPI to ${settings.default_upi_vpa}`,
+    google_review_sent_at: c.google_review_sent_at ?? null,
     created_at: c.created_at,
   };
 }
@@ -421,6 +423,7 @@ export function tapservePropertyToInvoice(
     payment_status: totalAmount > 0 ? "unpaid" : "paid",
     due_date: new Date().toISOString().slice(0, 10),
     notes: `TapServe Platform & Settlement • UPI: ${settings.default_upi_vpa}`,
+    google_review_sent_at: prop.google_review_sent_at ?? null,
     created_at: prop.created_at,
   };
 }

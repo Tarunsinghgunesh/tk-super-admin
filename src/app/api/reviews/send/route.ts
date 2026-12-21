@@ -2,7 +2,11 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
-import { buildServiceReviewCopy, normalizeIndianWhatsAppPhone } from "@/lib/messaging";
+import {
+  buildServiceReviewCopy,
+  DEFAULT_GOOGLE_REVIEW_URL,
+  normalizeIndianWhatsAppPhone,
+} from "@/lib/messaging";
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeEmail, sanitizeText } from "@/lib/sanitize";
 import { ReviewRequestRecord } from "@/types/vault";
@@ -18,18 +22,8 @@ export async function POST(req: Request) {
     const reviewUrl = (
       process.env.GOOGLE_REVIEW_URL ||
       process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL ||
-      ""
+      DEFAULT_GOOGLE_REVIEW_URL
     ).trim();
-
-    if (!reviewUrl || !/^https?:\/\//i.test(reviewUrl)) {
-      return NextResponse.json(
-        {
-          error:
-            "GOOGLE_REVIEW_URL / NEXT_PUBLIC_GOOGLE_REVIEW_URL is not configured in Vercel / .env.local. Add your verified Google Business review URL first.",
-        },
-        { status: 400 }
-      );
-    }
 
     let body: unknown;
     try {
@@ -50,6 +44,12 @@ export async function POST(req: Request) {
         ? raw.source_type
         : "manual";
     const sourceId = raw.source_id ? sanitizeText(String(raw.source_id), 100) : null;
+    const clientTable =
+      raw.client_table === "webcraft_clients" ||
+      raw.client_table === "brandboost_clients" ||
+      raw.client_table === "properties"
+        ? raw.client_table
+        : null;
 
     if (!clientName || !contactTarget) {
       return NextResponse.json(
@@ -166,6 +166,11 @@ export async function POST(req: Request) {
               review_channel: channel,
             })
             .eq("id", sourceId);
+        } else if (sourceId && sourceType === "client" && clientTable) {
+          await sb
+            .from(clientTable)
+            .update({ google_review_sent_at: nowIso })
+            .eq("id", sourceId);
         }
         return record;
       },
@@ -185,6 +190,15 @@ export async function POST(req: Request) {
             inv.review_service_tag = serviceTag;
             inv.review_channel = channel;
           }
+        } else if (sourceId && sourceType === "client" && clientTable) {
+          const targetList =
+            clientTable === "webcraft_clients"
+              ? db.webcraft_clients
+              : clientTable === "brandboost_clients"
+                ? db.brandboost_clients
+                : db.properties;
+          const rec = targetList.find((c) => c.id === sourceId);
+          if (rec) rec.google_review_sent_at = nowIso;
         }
         return record;
       }

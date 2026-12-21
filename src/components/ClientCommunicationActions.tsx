@@ -19,6 +19,8 @@ export function ClientCommunicationActions({
   notify,
   compact = false,
   showAdvanceActions = false,
+  sourceType = "invoice",
+  clientTable,
 }: {
   invoice: Invoice;
   settings: AppSettings;
@@ -31,6 +33,8 @@ export function ClientCommunicationActions({
   ) => void;
   compact?: boolean;
   showAdvanceActions?: boolean;
+  sourceType?: "invoice" | "client";
+  clientTable?: "webcraft_clients" | "brandboost_clients" | "properties";
 }) {
   const [sending, setSending] = useState<
     "invoice" | "reminder" | "advance_mail" | "wa" | "advance_wa" | "review_wa" | "review_mail" | null
@@ -159,8 +163,9 @@ export function ClientCommunicationActions({
           contact_target: target,
           channel,
           service_tag: serviceTag,
-          source_type: "invoice",
+          source_type: sourceType,
           source_id: invoice.id,
+          client_table: clientTable,
         }),
       });
       const parsed = await parseApiResponse<{ waUrl?: string }>(res);

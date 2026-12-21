@@ -100,6 +100,7 @@ export interface Property {
   room_range: string;
   table_range: string;
   plans?: ClientPlan[];
+  google_review_sent_at?: string | null;
   created_at: string;
 }
 
@@ -141,6 +142,7 @@ export interface WebCraftClient {
   renewal_date: string;
   hosting_status: "healthy" | "expiring_soon" | "overdue" | "suspended";
   status: "active" | "maintenance" | "completed" | "paused";
+  google_review_sent_at?: string | null;
   created_at: string;
 }
 
@@ -161,6 +163,7 @@ export interface BrandBoostClient {
   roas: number;
   status: "active" | "onboarding" | "paused";
   campaign_notes: string;
+  google_review_sent_at?: string | null;
   created_at: string;
 }
 

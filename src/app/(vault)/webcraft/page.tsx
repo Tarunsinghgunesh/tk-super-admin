@@ -529,6 +529,8 @@ export default function WebCraftPage() {
                       notify={notify}
                       compact
                       showAdvanceActions
+                      sourceType="client"
+                      clientTable="webcraft_clients"
                     />
                   </div>
                 </div>

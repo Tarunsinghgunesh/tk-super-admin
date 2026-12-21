@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireFounderSession } from "@/lib/auth";
 import { isSupabaseConfigured, loadVaultSnapshot } from "@/lib/db";
+import { DEFAULT_GOOGLE_REVIEW_URL } from "@/lib/messaging";
 import { getRolePermissions } from "@/lib/rbac";
 
 export async function GET() {
@@ -90,7 +91,8 @@ export async function GET() {
       webhook: Boolean(process.env.INBOX_WEBHOOK_SECRET?.trim()),
       googleReview: Boolean(
         process.env.GOOGLE_REVIEW_URL?.trim() ||
-          process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL?.trim()
+          process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL?.trim() ||
+          DEFAULT_GOOGLE_REVIEW_URL
       ),
     },
   });
