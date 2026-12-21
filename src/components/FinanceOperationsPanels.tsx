@@ -3,6 +3,10 @@
 import React, { useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
+  useEffect as useReactEffect,
+} from "react";
+import { useSearchParams } from "next/navigation";
+import {
   Check,
   CheckCircle2,
   Copy,
@@ -53,15 +57,25 @@ export function AgencyFundAndPayoutsPanel() {
   }, [splitVertical, splitGross]);
 
   const agencyFundTotal = useMemo(() => {
-    const cashbookFund = (data?.cashbook_entries || [])
+    const entries = data?.cashbook_entries || [];
+    if (entries.length === 0) return 0;
+    return entries
       .filter((e) => e.category === "Agency Fund" && e.entry_type === "income")
       .reduce((s, e) => s + Number(e.amount || 0), 0);
-    const payoutCutSum = (data?.payout_records || []).reduce(
-      (s, p) => s + Number(p.agency_fund_cut || 0),
-      0
-    );
-    return Math.max(cashbookFund, payoutCutSum);
   }, [data]);
+
+  async function handleDeletePayout(id: string) {
+    const res = await fetch(`/api/payouts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notify("Delete Failed", json.error || "Could not delete payout entry.", "error");
+      return;
+    }
+    notify("Payout Deleted", "Entry removed and logged to audit trail.");
+    await refreshData();
+  }
 
   async function handleGenerateSplitBatch(e: React.FormEvent) {
     e.preventDefault();
@@ -170,7 +184,7 @@ export function AgencyFundAndPayoutsPanel() {
                 Internal Revenue Split Calculator (Vault Only)
               </h3>
               <p className="text-[11px] text-[#6B5A60]">
-                WebCraft 20/80 • BrandBoost 20/40/25/15 • TapServe 20 + 16×5
+                WebCraft 20/80 • BrandBoost 20/40/20/20 • TapServe 20 + 16×5
               </p>
             </div>
             <ShieldCheck className="h-5 w-5 text-[#8B1E3F]" />
@@ -388,11 +402,22 @@ export function AgencyFundAndPayoutsPanel() {
                       <button
                         type="button"
                         onClick={() => handleUpdatePayoutStatus(p.id, "paid")}
-                        className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
+                        className="min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
                       >
                         Mark Paid
                       </button>
                     </>
+                  )}
+                  {(session.role === "super_admin" || session.role === "account_manager") && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePayout(p.id)}
+                      className="min-h-[42px] rounded-xl p-2 text-[#8B1E3F] hover:bg-[#FFF1F3] border border-[#FDE2E7]"
+                      title="Delete Payout Record"
+                      aria-label="Delete Payout Record"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   )}
                 </div>
               </div>
@@ -447,12 +472,15 @@ export function BikePetrolLogPanel() {
   }
 
   async function handleDelete(id: string) {
-    const res = await fetch(`/api/petrol-logs?id=${encodeURIComponent(id)}`, {
+    const res = await fetch(`/api/petrol-logs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     if (res.ok) {
       notify("Deleted", "Petrol log removed.");
       await refreshData();
+    } else {
+      const json = await res.json().catch(() => ({}));
+      notify("Delete Failed", json.error || "Could not remove petrol log.", "error");
     }
   }
 
@@ -630,6 +658,7 @@ export function BikePetrolLogPanel() {
 
 export function CustomUpiLinkPanel() {
   const { data, permissions, refreshData, notify } = useVault();
+  const searchParams = useSearchParams();
   const [form, setForm] = useState({
     client_name: "",
     client_phone: "",
@@ -638,6 +667,23 @@ export function CustomUpiLinkPanel() {
     vertical: "webcraft" as VerticalType,
     amount: "",
   });
+
+  useReactEffect(() => {
+    const svc = searchParams.get("service");
+    const amt = searchParams.get("amount");
+    const vert = searchParams.get("vertical");
+    if (svc || amt || vert) {
+      setForm((f) => ({
+        ...f,
+        service_label: svc || f.service_label,
+        amount: amt || f.amount,
+        vertical:
+          vert === "tapserve" || vert === "brandboost" || vert === "webcraft"
+            ? vert
+            : f.vertical,
+      }));
+    }
+  }, [searchParams]);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [utrInputs, setUtrInputs] = useState<Record<string, string>>({});

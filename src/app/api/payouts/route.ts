@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireFounderSession, requireVaultRoles } from "@/lib/auth";
-import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import { getSupabaseAdmin, loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { calculateInternalRevenueSplit } from "@/lib/revenueSplit";
 import { sanitizeOptionalText, sanitizeText } from "@/lib/sanitize";
@@ -13,15 +13,27 @@ export async function GET() {
     const auth = await requireFounderSession();
     if (!auth.ok) return auth.response;
 
-    const db = await loadVaultSnapshot();
     const { role, name } = auth.session;
+    const sb = getSupabaseAdmin();
+    let rows: TeamPayoutRecord[] = [];
+    if (sb) {
+      const { data, error } = await sb
+        .from("payout_records")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      rows = (data as TeamPayoutRecord[]) || [];
+    } else {
+      const db = await loadVaultSnapshot();
+      rows = db.payout_records || [];
+    }
 
     const payouts =
       role === "super_admin" || role === "account_manager"
-        ? db.payout_records || []
-        : (db.payout_records || []).filter(
-            (p) => p.member_name.toLowerCase() === name.toLowerCase()
-          );
+        ? rows
+        : rows.filter((p) => p.member_name.toLowerCase() === name.toLowerCase());
 
     return NextResponse.json({ payouts });
   } catch (err) {

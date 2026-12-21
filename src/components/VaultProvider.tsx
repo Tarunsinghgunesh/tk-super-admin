@@ -126,8 +126,8 @@ export function VaultProvider({
     setSyncing(true);
     try {
       const res = await fetch("/api/dashboard", { cache: "no-store" });
-      if (res.status === 401) {
-        window.location.href = "/login";
+      if (res.status === 401 || res.status === 403) {
+        window.location.href = res.status === 403 ? "/login?blocked=1" : "/login";
         return;
       }
       if (!res.ok) {

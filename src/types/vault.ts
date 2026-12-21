@@ -52,6 +52,15 @@ export interface PaymentTransaction {
   status: "SUCCESS" | "PENDING";
 }
 
+export interface TeamMemberAccessControl {
+  enabled: boolean;
+  otpLocked: boolean;
+  lockedUntil: string | null;
+  failedOtpCount: number;
+  lastLockedIp?: string | null;
+  updatedAt: string;
+}
+
 export interface AppSettings {
   id: string;
   global_commission_rate: number;
@@ -71,6 +80,7 @@ export interface AppSettings {
   alert_chime_enabled: boolean;
   alert_tone: AlertTone;
   push_notifications_enabled: boolean;
+  team_access_controls?: Record<string, TeamMemberAccessControl>;
   updated_at: string;
 }
 

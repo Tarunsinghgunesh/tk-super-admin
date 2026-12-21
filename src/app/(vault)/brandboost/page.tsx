@@ -22,12 +22,12 @@ import { ComboPlanRows } from "@/components/ComboPlanRows";
 import { InvoiceDocument } from "@/components/InvoiceDocument";
 import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
 import { useVault } from "@/components/VaultProvider";
-import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
+import { exportBrandedPdfReport, exportExcelWorkbook, logPngExportAudit } from "@/lib/exportUtils";
 import { brandboostToInvoice, computeAdvanceAmount, syncPaymentToCashbook } from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
 import { BRANDBOOST_CATALOG_TERMS, SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { BrandBoostClient } from "@/types/vault";
-import { Check, Copy, Share2 } from "lucide-react";
+import { Check, Copy, Download, Share2 } from "lucide-react";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
@@ -43,6 +43,156 @@ export default function BrandBoostPage() {
       notify("Package Copied", `${pkg.plan_name} ready to send.`);
       setTimeout(() => setCopiedId(null), 1800);
     });
+  }
+
+  async function downloadCataloguePdf() {
+    if (!data) return;
+    await exportBrandedPdfReport({
+      title: `BrandBoost Media & Marketing Catalogue (${internalBrandBoostPackages.length} Packages)`,
+      subtitle: "Client-Shareable Rate Card & Terms — TK Web Solutions",
+      settings: data.settings,
+      summaryChips: [
+        { label: "Total Packages", value: String(internalBrandBoostPackages.length) },
+        { label: "Advance", value: "50% Booking" },
+        { label: "Turnaround", value: "24–48 hrs / edit" },
+      ],
+      sections: [
+        {
+          name: "BrandBoost Reels, Events & Social Media Rate Card",
+          headers: ["Category", "Package Name", "Price (INR)", "Deliverables & Scope"],
+          rows: internalBrandBoostPackages.map((p) => [
+            p.categoryGroup || "BrandBoost",
+            p.plan_name,
+            `₹${p.default_unit_price.toLocaleString("en-IN")}`,
+            `${p.description}${p.coverageNote ? ` (${p.coverageNote})` : ""}`,
+          ]),
+        },
+        {
+          name: "Standard Display Terms",
+          headers: ["#", "Policy & Conditions"],
+          rows: BRANDBOOST_CATALOG_TERMS.map((t, i) => [i + 1, t]),
+        },
+      ],
+      audit: {
+        vertical: "BrandBoost",
+        scope: `BrandBoost Client Catalogue PDF (${internalBrandBoostPackages.length} Packages)`,
+        rowCount: internalBrandBoostPackages.length,
+      },
+    });
+    notify("Catalogue PDF Ready", "Client-safe BrandBoost PDF opened for Save/Print.");
+  }
+
+  async function downloadCataloguePng() {
+    if (typeof window === "undefined" || !data) return;
+    const width = 1240;
+    const rowHeight = 68;
+    const headerHeight = 190;
+    const footerHeight = 195;
+    const height = headerHeight + internalBrandBoostPackages.length * rowHeight + footerHeight;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // White + Light Pink background
+    ctx.fillStyle = "#FFF8FA";
+    ctx.fillRect(0, 0, width, height);
+
+    // Header gradient band
+    const grad = ctx.createLinearGradient(0, 0, width, headerHeight);
+    grad.addColorStop(0, "#8B1E3F");
+    grad.addColorStop(0.55, "#BE185D");
+    grad.addColorStop(1, "#6E142C");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, 162);
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "900 38px Inter, Arial, sans-serif";
+    ctx.fillText("TK WEB SOLUTIONS — BRANDBOOST CATALOGUE", 56, 72);
+    ctx.fillStyle = "#FDE2E7";
+    ctx.font = "600 20px Inter, Arial, sans-serif";
+    ctx.fillText(
+      `Scrolls to Sales, Attention to Growth • ${internalBrandBoostPackages.length} Packages • Client Rate Card`,
+      56,
+      110
+    );
+    ctx.font = "600 16px Inter, Arial, sans-serif";
+    ctx.fillText(
+      `${data.settings.company_website}  |  ${data.settings.company_phone}  |  @tkmedia_official_`,
+      56,
+      140
+    );
+
+    // Package Rows (strictly client-safe pricing & deliverables, zero splits)
+    let y = headerHeight;
+    internalBrandBoostPackages.forEach((pkg, idx) => {
+      ctx.fillStyle = idx % 2 === 0 ? "#FFFFFF" : "#FFF1F4";
+      ctx.fillRect(42, y, width - 84, rowHeight - 8);
+      ctx.strokeStyle = "#FBCFE8";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(42, y, width - 84, rowHeight - 8);
+
+      ctx.fillStyle = "#6E142C";
+      ctx.font = "800 19px Inter, Arial, sans-serif";
+      ctx.fillText(`${pkg.categoryGroup || "BrandBoost"}: ${pkg.plan_name}`.slice(0, 62), 62, y + 25);
+
+      ctx.fillStyle = "#5E4A51";
+      ctx.font = "500 15px Inter, Arial, sans-serif";
+      ctx.fillText(pkg.description.slice(0, 92), 62, y + 48);
+
+      ctx.fillStyle = "#D90429";
+      ctx.font = "900 24px Inter, Arial, sans-serif";
+      const priceText = `₹${pkg.default_unit_price.toLocaleString("en-IN")}`;
+      const m = ctx.measureText(priceText);
+      ctx.fillText(priceText, width - 68 - m.width, y + 38);
+
+      y += rowHeight;
+    });
+
+    // Terms & Footer Band
+    ctx.fillStyle = "#FFF1F3";
+    ctx.fillRect(42, y + 10, width - 84, 130);
+    ctx.strokeStyle = "#F3C6D0";
+    ctx.strokeRect(42, y + 10, width - 84, 130);
+
+    ctx.fillStyle = "#6E142C";
+    ctx.font = "800 16px Inter, Arial, sans-serif";
+    ctx.fillText("STANDARD CLIENT TERMS:", 62, y + 38);
+    ctx.fillStyle = "#4A3B40";
+    ctx.font = "500 14px Inter, Arial, sans-serif";
+    BRANDBOOST_CATALOG_TERMS.slice(0, 4).forEach((term, i) => {
+      ctx.fillText(`• ${term.slice(0, 125)}`, 62, y + 64 + i * 20);
+    });
+
+    ctx.fillStyle = "#8B1E3F";
+    ctx.fillRect(0, height - 38, width, 38);
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = "700 15px Inter, Arial, sans-serif";
+    ctx.fillText(
+      "From Dreams to Digital Reality • Bharatpur, Rajasthan • hello@tkwebsolutions.in",
+      56,
+      height - 14
+    );
+
+    canvas.toBlob(async (blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "TK-BrandBoost-Catalogue-2026.png";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      await logPngExportAudit({
+        vertical: "BrandBoost",
+        scope: `BrandBoost Shareable PNG (${internalBrandBoostPackages.length} Packages)`,
+        rowCount: internalBrandBoostPackages.length,
+      });
+      notify("PNG Downloaded", "Shareable BrandBoost Catalogue PNG saved cleanly.");
+    }, "image/png");
   }
 
   function shareAllBrandBoostWhatsapp() {
@@ -352,33 +502,51 @@ export default function BrandBoostPage() {
   return (
     <AppShell
       title="BrandBoost Rate Card & Retainers"
-      subtitle="Internal 14-package rate card (Page 1 terms only) & active retainer management"
+      subtitle={`Internal ${internalBrandBoostPackages.length}-package rate card (Page 1 terms only) & active retainer management`}
     >
       {loading || !data ? (
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
       ) : (
         <div className="space-y-6">
-          {/* Internal 14-Package BrandBoost Rate Card */}
-          <div className="glass-card rounded-2xl p-5 space-y-4">
+          {/* BrandBoost Rate Card */}
+          <div className="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-extrabold text-[#6E142C]">
-                  Internal BrandBoost Rate Card ({internalBrandBoostPackages.length} Packages)
+                  BrandBoost Catalogue ({internalBrandBoostPackages.length} Packages)
                 </h2>
                 <p className="text-xs text-[#6B5A60]">
                   Client-shareable pricing &amp; deliverables • Internal percentage splits remain strictly hidden
                 </p>
               </div>
-              {permissions.canManageClients && (
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={shareAllBrandBoostWhatsapp}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow"
+                  onClick={downloadCataloguePdf}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] hover:bg-[#FFF1F3] text-[#6E142C] px-3.5 py-2 text-xs font-bold shadow-xs"
                 >
-                  <Share2 className="h-3.5 w-3.5" />
-                  Share Catalogue on WhatsApp
+                  <Printer className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                  Download PDF Catalogue
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={downloadCataloguePng}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-3.5 py-2 text-xs font-bold shadow"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Shareable PNG
+                </button>
+                {permissions.canManageClients && (
+                  <button
+                    type="button"
+                    onClick={shareAllBrandBoostWhatsapp}
+                    className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    WhatsApp All
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">

@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
-import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import { getSupabaseAdmin, loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
 import { createCashbookSchema, updateCashbookSchema } from "@/lib/validation";
@@ -21,6 +21,19 @@ export async function GET() {
       "viewing cashbook & agency fund"
     );
     if (!auth.ok) return auth.response;
+
+    const sb = getSupabaseAdmin();
+    if (sb) {
+      const { data, error } = await sb
+        .from("cashbook_entries")
+        .select("*")
+        .order("entry_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ entries: (data as CashbookEntry[]) || [] });
+    }
 
     const db = await loadVaultSnapshot();
     return NextResponse.json({ entries: db.cashbook_entries || [] });

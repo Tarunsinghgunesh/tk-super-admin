@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { checkEmailAccessNow } from "./accessControl";
 import {
   resolveAuthorizedMemberByEmail,
   type TeamMemberProfile,
@@ -233,6 +234,16 @@ export async function requireFounderSession(): Promise<
       response: NextResponse.json(
         { error: "Unauthorized: @tkwebsolutions.in Vault session required." },
         { status: 401 }
+      ),
+    };
+  }
+  const access = await checkEmailAccessNow(session.email);
+  if (!access.allowed) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: access.reason || "403 Forbidden: Access disabled or locked." },
+        { status: access.status }
       ),
     };
   }

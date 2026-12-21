@@ -1,5 +1,11 @@
 import { NextResponse } from "next/server";
 import {
+  checkEmailAccessNow,
+  clearAccountOtpFailure,
+  MAX_OTP_ACCOUNT_FAILURES,
+  recordAccountOtpFailure,
+} from "@/lib/accessControl";
+import {
   attachSessionCookie,
   createEmailOtpChallenge,
   createTeamSessionToken,
@@ -96,6 +102,22 @@ export async function POST(req: Request) {
       );
     }
 
+    // Per-account Access ON/OFF & OTP Lockout Check
+    const accessCheck = await checkEmailAccessNow(cleanEmail);
+    if (!accessCheck.allowed) {
+      await safeAuditLog({
+        actor: `${member.name} (${cleanEmail})`,
+        action: accessCheck.status === 423 ? "LOGIN_BLOCKED_OTP_LOCKED" : "LOGIN_BLOCKED_DISABLED",
+        target: "TK Super Admin Vault",
+        new_value: accessCheck.reason || "Blocked",
+        ip_address: ip,
+      });
+      return NextResponse.json(
+        { error: accessCheck.reason || "403 Forbidden: Account disabled or locked." },
+        { status: accessCheck.status === 423 ? 423 : 403 }
+      );
+    }
+
     if (mode === "otp_request") {
       const otpLimit = checkSlidingWindowRateLimit(`otp_req:${ip}`, 5, WINDOW_MS, true);
       if (!otpLimit.allowed) {
@@ -177,6 +199,27 @@ export async function POST(req: Request) {
 
     if (!verified) {
       recordFailedAttempt(rateKey, WINDOW_MS);
+      let lockMessage = "Invalid verification code or expired 5-minute OTP.";
+      let statusCode = 401;
+
+      if (mode === "otp_verify") {
+        const lockOutcome = await recordAccountOtpFailure(member.id, ip);
+        if (lockOutcome.lockedNow) {
+          statusCode = 423;
+          lockMessage = `Account locked after ${MAX_OTP_ACCOUNT_FAILURES} failed OTP attempts. Ask Super Admin to unlock.`;
+          await safeAuditLog({
+            actor: `${member.name} (${cleanEmail})`,
+            action: "ACCOUNT_OTP_LOCKED",
+            target: "TK Super Admin Vault",
+            new_value: `Locked after ${lockOutcome.failedOtpCount} failed attempts`,
+            ip_address: ip,
+          });
+        } else {
+          const remaining = Math.max(0, MAX_OTP_ACCOUNT_FAILURES - lockOutcome.failedOtpCount);
+          lockMessage = `Invalid OTP code (${remaining} attempt(s) left before account lockout).`;
+        }
+      }
+
       await safeAuditLog({
         actor: `${member.name} (${cleanEmail})`,
         action: "LOGIN_FAILED",
@@ -184,13 +227,11 @@ export async function POST(req: Request) {
         new_value: `Failed ${mode} verification`,
         ip_address: ip,
       });
-      return NextResponse.json(
-        { error: "Invalid verification code or expired 5-minute OTP." },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: lockMessage }, { status: statusCode });
     }
 
     clearRateLimit(rateKey);
+    await clearAccountOtpFailure(member.id);
     const token = await createTeamSessionToken(member, cleanEmail);
     const response = NextResponse.json({
       ok: true,

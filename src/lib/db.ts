@@ -113,13 +113,13 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     team_tasks: rawDb.team_tasks ?? seed.team_tasks,
     bike_petrol_logs: Array.isArray(rawDb.bike_petrol_logs)
       ? rawDb.bike_petrol_logs
-      : seed.bike_petrol_logs,
+      : [],
     payout_records: Array.isArray(rawDb.payout_records)
       ? rawDb.payout_records
-      : seed.payout_records,
+      : [],
     custom_upi_links: Array.isArray(rawDb.custom_upi_links)
       ? rawDb.custom_upi_links
-      : seed.custom_upi_links,
+      : [],
     review_requests: Array.isArray(rawDb.review_requests)
       ? rawDb.review_requests
       : [],
@@ -127,7 +127,7 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     push_subscriptions: rawDb.push_subscriptions ?? seed.push_subscriptions,
     cashbook_entries: Array.isArray(rawDb.cashbook_entries)
       ? rawDb.cashbook_entries
-      : seed.cashbook_entries,
+      : [],
     audit_logs: rawDb.audit_logs ?? seed.audit_logs,
     counters: {
       ...seed.counters,
@@ -234,9 +234,9 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     agreements: (agrRes.data as Agreement[]) || [],
     inbox_messages: (inboxRes.data as InboxMessage[]) || [],
     team_tasks: (tasksRes.data as TeamTask[]) || [],
-    bike_petrol_logs: petrolRes.error ? fallback.bike_petrol_logs : ((petrolRes.data as BikePetrolLog[]) || []),
-    payout_records: payoutsRes.error ? fallback.payout_records : ((payoutsRes.data as TeamPayoutRecord[]) || []),
-    custom_upi_links: upiLinksRes.error ? fallback.custom_upi_links : ((upiLinksRes.data as CustomUpiPaymentLink[]) || []),
+    bike_petrol_logs: petrolRes.error ? [] : ((petrolRes.data as BikePetrolLog[]) || []),
+    payout_records: payoutsRes.error ? [] : ((payoutsRes.data as TeamPayoutRecord[]) || []),
+    custom_upi_links: upiLinksRes.error ? [] : ((upiLinksRes.data as CustomUpiPaymentLink[]) || []),
     review_requests: reviewsRes.error ? [] : ((reviewsRes.data as ReviewRequestRecord[]) || []),
     quick_links: (linksRes.data as QuickLink[]) || [],
     push_subscriptions: (pushRes.data as PushSubscriptionRecord[]) || [],

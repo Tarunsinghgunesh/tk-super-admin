@@ -33,8 +33,15 @@ export default function LoginPage() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    if (typeof window !== "undefined") {
+      if (new URLSearchParams(window.location.search).get("blocked") === "1") {
+        setError(
+          "Your Vault access is currently disabled or temporarily OTP-locked. Contact Founder (Tarun Singh)."
+        );
+      }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      }
     }
     const handler = (e: Event) => {
       e.preventDefault();

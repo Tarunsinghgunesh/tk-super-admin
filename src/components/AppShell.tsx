@@ -365,7 +365,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto overflow-x-hidden">{children}</main>
       </div>
 
       <CommandSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />

@@ -6,25 +6,52 @@ import {
   Building,
   CheckCircle2,
   CreditCard,
+  Lock,
   Plug,
   Save,
+  ShieldAlert,
   Sliders,
+  Unlock,
   Volume2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
 import { playAlertChime, setSavedAlertTone, setSoundMuted } from "@/lib/audioChime";
+import { TEAM_ROSTER } from "@/lib/rbac";
 import { AlertTone } from "@/types/vault";
 
 export default function SettingsPage() {
   const {
     data,
+    session,
     loading,
     refreshData,
     notify,
     pushPermission,
     enablePushNotifications,
   } = useVault();
+
+  async function handleToggleMemberAccess(
+    memberId: string,
+    enabled?: boolean,
+    unlockOtp?: boolean
+  ) {
+    const res = await fetch("/api/admin/access-control", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memberId, enabled, unlockOtp }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notify("Access Update Failed", json.error || "Not permitted.", "error");
+      return;
+    }
+    notify(
+      unlockOtp ? "OTP Lockout Cleared" : enabled ? "Access Turned ON" : "Access Turned OFF",
+      "Updated live access controls cleanly."
+    );
+    await refreshData();
+  }
 
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
@@ -485,6 +512,94 @@ export default function SettingsPage() {
               </button>
             </div>
           </form>
+
+          {/* Team Access & OTP Lockout Controls (Super Admin Only) */}
+          {session.role === "super_admin" && (
+            <div className="glass-card rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#6E142C] flex items-center gap-2">
+                    <ShieldAlert className="h-4 w-4 text-[#8B1E3F]" />
+                    Team Vault Access &amp; OTP Lockout Controls
+                  </h2>
+                  <p className="text-xs text-[#6B5A60]">
+                    Accounts auto-lock for 30 min after 5 failed OTP attempts. Disabling Access immediately blocks all API &amp; dashboard routes (HTTP 403).
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {TEAM_ROSTER.map((member) => {
+                  const access = data.settings.team_access_controls?.[member.id];
+                  const isEnabled = member.role === "super_admin" ? true : access?.enabled !== false;
+                  const isLocked = Boolean(
+                    access?.otpLocked &&
+                      (!access.lockedUntil || Date.parse(access.lockedUntil) > Date.now())
+                  );
+                  return (
+                    <div
+                      key={member.id}
+                      className="rounded-2xl border border-[#FDE2E7] bg-[#FFF8F9] p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-extrabold text-[#1F171A]">{member.name}</p>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isLocked
+                                ? "bg-rose-100 text-rose-800"
+                                : isEnabled
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {isLocked ? "OTP Locked" : isEnabled ? "Active ON" : "Disabled OFF"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#6B5A60] mt-0.5">
+                          {member.designation} • {member.primaryEmail}
+                        </p>
+                        {access && access.failedOtpCount > 0 && (
+                          <p className="text-[10px] text-[#8B1E3F] font-semibold mt-1">
+                            Failed OTP attempts: {access.failedOtpCount}/5
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {isLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleMemberAccess(member.id, undefined, true)}
+                            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-amber-50 border border-amber-300 px-3 py-1.5 text-xs font-bold text-amber-900"
+                          >
+                            <Unlock className="h-3.5 w-3.5" />
+                            Unlock OTP
+                          </button>
+                        )}
+                        {member.role !== "super_admin" ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleMemberAccess(member.id, !isEnabled, false)}
+                            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                              isEnabled
+                                ? "bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100"
+                                : "bg-emerald-600 text-white hover:bg-emerald-700"
+                            }`}
+                          >
+                            {isEnabled ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                            {isEnabled ? "Disable Access" : "Enable Access"}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-bold text-emerald-700 py-1.5">
+                            Always Enabled (Super Admin)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Integration Status Cards */}
           <div>

@@ -24,6 +24,47 @@ import { parseApiResponse } from "@/lib/safeFetch";
 import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { Agreement, Invoice, VerticalType } from "@/types/vault";
 
+const AGENCY_FIRST_SETTLEMENT_CLAUSE =
+  "Agency-First Settlement & Payout Policy: All client fees and retainers must be paid exclusively to TK Web Solutions official accounts/UPI first. Team payouts/salaries are disbursed internally by TK Web Solutions strictly after payment clearance; no direct or off-ledger team payments are permitted.";
+
+const AGREEMENT_VERTICAL_PRESETS: Record<
+  VerticalType | "custom",
+  { title: string; scope: string; terms: string; value: number }
+> = {
+  webcraft: {
+    title: "WebCraft Website / App Development Agreement",
+    scope:
+      "Responsive Next.js / Full-Stack Architecture & UI Build\nOn-Page SEO, Contact Forms & Lead Notification Sync\nStaging Preview, Final Deployment & 30-Day Bug Support",
+    terms:
+      `Payment Milestones: 50% advance at project kickoff; 50% prior to final production handover/domain transfer. Revision Scope: Up to 2 structured design/copy revision cycles before final approval. Paid domain/hosting renewals remain billed to client.\n\n${AGENCY_FIRST_SETTLEMENT_CLAUSE}`,
+    value: 14999,
+  },
+  brandboost: {
+    title: "BrandBoost Reels, Content & Meta Ads Retainer Agreement",
+    scope:
+      "Monthly Commercial Reel Shooting & High-Retention Editing\nStatic Posts, Stories & Social Calendar Coordination\nMeta Ads Campaign Setup, Targeting & Monthly Reporting",
+    terms:
+      `Payment Milestones: 50% advance before shoot scheduling; 50% upon mid-month milestone or before final watermark-free reel handover. Paid Meta/Google ad spend and outstation travel outside Bharatpur are excluded and borne by client. TK Media is not liable for platform account restrictions.\n\n${AGENCY_FIRST_SETTLEMENT_CLAUSE}`,
+    value: 15000,
+  },
+  tapserve: {
+    title: "TapServe Hospitality QR / NFC & Operations Agreement",
+    scope:
+      "TapServe NFC/QR Table & Room Digital Menu Setup\nKitchen Display / Reception & Owner Admin Panels\nRepeat Guest CRM, Loyalty & Google Review Booster Setup",
+    terms:
+      `Payment Milestones: Setup fee payable 50% at onboarding and 50% upon live venue activation. Monthly/transaction platform fees reconcile weekly under TK Web Solutions SLA; overdue invoices beyond 7 days may pause ordering.\n\n${AGENCY_FIRST_SETTLEMENT_CLAUSE}`,
+    value: 11999,
+  },
+  custom: {
+    title: "Custom Digital & Retainer Service Agreement",
+    scope:
+      "Defined Custom Deliverables & Technical Implementation\nMilestone Testing & Staging Walkthrough\nHandover Documentation & Post-Launch Support",
+    terms:
+      `Payment Milestones: 50% advance prior to initiation, 50% prior to final completion and asset transfer. Any third-party API, domain, hardware, or ad spend charges are billed separately.\n\n${AGENCY_FIRST_SETTLEMENT_CLAUSE}`,
+    value: 20000,
+  },
+};
+
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 function BillingStudioInner() {
@@ -118,22 +159,21 @@ function BillingStudioInner() {
 
   const [agrForm, setAgrForm] = useState({
     vertical: "tapserve" as VerticalType,
+    templateKey: "tapserve" as VerticalType | "custom",
     client_name: "",
     business_name: "",
     client_email: "",
     client_phone: "",
     client_address: "",
-    title: "Service Level & SaaS Retainer Agreement",
-    scope_text:
-      "TapServe QR Ordering Deployment\nWeekly Settlement Reconciliation\nDedicated Technical Support",
-    contract_value: 25000,
+    title: AGREEMENT_VERTICAL_PRESETS.tapserve.title,
+    scope_text: AGREEMENT_VERTICAL_PRESETS.tapserve.scope,
+    contract_value: AGREEMENT_VERTICAL_PRESETS.tapserve.value,
     gst_applicable: false,
     discount_amount: 0,
     effective_date: new Date().toISOString().slice(0, 10),
     end_date: new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10),
     status: "draft" as Agreement["status"],
-    terms:
-      "All deliverables remain under TK Web Solutions standard SLA. Overdue invoices beyond 7 days may pause active hosting or ordering services.",
+    terms: AGREEMENT_VERTICAL_PRESETS.tapserve.terms,
   });
 
   useEffect(() => {
@@ -296,17 +336,36 @@ function BillingStudioInner() {
   async function handleCreateAgreement(e: React.FormEvent) {
     e.preventDefault();
     setAgrError(null);
+    const scope_items = agrForm.scope_text
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!agrForm.client_name.trim() || agrForm.client_name.trim().length < 2) {
+      setAgrError("Client Full Name (at least 2 characters) is required.");
+      return;
+    }
+    if (!agrForm.title.trim() || agrForm.title.trim().length < 3) {
+      setAgrError("Agreement Title is required.");
+      return;
+    }
+    if (scope_items.length === 0) {
+      setAgrError("Add at least one deliverable line under Scope Deliverables.");
+      return;
+    }
+    if (!Number.isFinite(Number(agrForm.contract_value)) || Number(agrForm.contract_value) < 0) {
+      setAgrError("Contract Value must be ₹0 or greater.");
+      return;
+    }
     setAgrSaving(true);
     try {
-      const scope_items = agrForm.scope_text
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean);
       const res = await fetch("/api/billing/agreements", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...agrForm,
+          terms: agrForm.terms.includes("Agency-First Settlement")
+            ? agrForm.terms
+            : `${agrForm.terms.trim()}\n\n${AGENCY_FIRST_SETTLEMENT_CLAUSE}`,
           scope_items,
         }),
       });
@@ -1048,8 +1107,9 @@ function BillingStudioInner() {
       {agreementModalOpen && (
         <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#1F171A]/35 backdrop-blur-sm p-4 overflow-y-auto">
           <form
+            noValidate
             onSubmit={handleCreateAgreement}
-            className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl border border-[#FDE2E7] space-y-3 my-8"
+            className="w-full max-w-lg bg-white rounded-3xl p-5 sm:p-6 shadow-2xl border border-[#FDE2E7] space-y-3 my-8 max-h-[90vh] overflow-y-auto"
           >
             <h3 className="text-base font-extrabold text-[#6E142C]">
               Create Official Service Agreement
@@ -1088,21 +1148,32 @@ function BillingStudioInner() {
                 ))}
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Vertical
+                  Service Category Template
                 </label>
                 <select
-                  value={agrForm.vertical}
-                  onChange={(e) =>
-                    setAgrForm((f) => ({ ...f, vertical: e.target.value as VerticalType }))
-                  }
-                  className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm"
+                  value={agrForm.templateKey}
+                  onChange={(e) => {
+                    const key = e.target.value as VerticalType | "custom";
+                    const preset = AGREEMENT_VERTICAL_PRESETS[key];
+                    setAgrForm((f) => ({
+                      ...f,
+                      templateKey: key,
+                      vertical: key === "custom" ? f.vertical : key,
+                      title: preset.title,
+                      scope_text: preset.scope,
+                      terms: preset.terms,
+                      contract_value: preset.value,
+                    }));
+                  }}
+                  className="w-full min-h-[42px] rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-semibold"
                 >
-                  <option value="tapserve">TapServe</option>
-                  <option value="webcraft">WebCraft</option>
-                  <option value="brandboost">BrandBoost</option>
+                  <option value="webcraft">WebCraft (Web / App)</option>
+                  <option value="brandboost">BrandBoost (Reels / Meta Ads)</option>
+                  <option value="tapserve">TapServe (Hospitality QR/NFC)</option>
+                  <option value="custom">Custom Scope</option>
                 </select>
               </div>
               <div>
@@ -1110,13 +1181,12 @@ function BillingStudioInner() {
                   Contract Value (₹)
                 </label>
                 <input
-                  required
                   type="number"
                   value={agrForm.contract_value}
                   onChange={(e) =>
                     setAgrForm((f) => ({ ...f, contract_value: Number(e.target.value) }))
                   }
-                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                  className="w-full min-h-[42px] rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
                 />
               </div>
             </div>

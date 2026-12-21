@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Image from "next/image";
-import { CheckCircle2, IndianRupee, Plus, ShieldCheck } from "lucide-react";
+import { CheckCircle2, IndianRupee, Lock, Plus, ShieldCheck, Unlock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
@@ -119,6 +119,26 @@ export default function TeamApprovalsPage() {
     }
   }
 
+  async function handleToggleAccess(memberId: string, enabled?: boolean, unlockOtp?: boolean) {
+    const res = await fetch("/api/admin/access-control", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ memberId, enabled, unlockOtp }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      notify("Access Update Failed", json.error || "Not permitted.", "error");
+      return;
+    }
+    notify(
+      unlockOtp ? "OTP Lockout Cleared" : enabled ? "Vault Access Enabled" : "Vault Access Disabled",
+      "Permission state updated immediately.",
+      "success",
+      true
+    );
+    await refreshData();
+  }
+
   const visibleRoster =
     session.role === "media"
       ? TEAM_ROSTER.filter((m) => m.name.toLowerCase() === session.name.toLowerCase())
@@ -147,30 +167,80 @@ export default function TeamApprovalsPage() {
           <div className="flex md:grid md:grid-cols-5 gap-3 overflow-x-auto pb-2 snap-x snap-mandatory">
             {visibleRoster.map((member) => {
               const stats = memberTaskStats.get(member.name) || { open: 0, delivered: 0 };
+              const accessState = data.settings.team_access_controls?.[member.id];
+              const isEnabled = member.role === "super_admin" ? true : accessState?.enabled !== false;
+              const isOtpLocked = Boolean(
+                accessState?.otpLocked &&
+                  (!accessState.lockedUntil || Date.parse(accessState.lockedUntil) > Date.now())
+              );
               return (
                 <div
                   key={member.id}
-                  className="min-w-[230px] md:min-w-0 snap-start glass-card rounded-2xl p-3.5 flex items-center gap-3"
+                  className="min-w-[245px] md:min-w-0 snap-start glass-card rounded-2xl p-3.5 flex flex-col justify-between gap-2.5"
                 >
-                  <div className="relative h-14 w-12 rounded-xl overflow-hidden border border-[#FDE2E7] shrink-0 bg-white">
-                    <Image
-                      src={member.photo}
-                      alt={member.name}
-                      fill
-                      sizes="48px"
-                      className="object-cover object-top"
-                    />
+                  <div className="flex items-center gap-3">
+                    <div className="relative h-14 w-12 rounded-xl overflow-hidden border border-[#FDE2E7] shrink-0 bg-white">
+                      <Image
+                        src={member.photo}
+                        alt={member.name}
+                        fill
+                        sizes="48px"
+                        className="object-cover object-top"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#1F171A] truncate">{member.name}</p>
+                      <p className="text-[10px] font-bold text-[#8B1E3F] truncate">
+                        {member.designation}
+                      </p>
+                      <p className="text-[10px] text-[#6B5A60] truncate">{member.primaryEmail}</p>
+                      <p className="text-[10px] font-semibold text-[#4A3B40] mt-0.5">
+                        {stats.open} open • {stats.delivered} done
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#1F171A] truncate">{member.name}</p>
-                    <p className="text-[10px] font-bold text-[#8B1E3F] truncate">
-                      {member.designation}
-                    </p>
-                    <p className="text-[10px] text-[#6B5A60] truncate">{member.primaryEmail}</p>
-                    <p className="text-[10px] font-semibold text-[#4A3B40] mt-0.5">
-                      {stats.open} open • {stats.delivered} done
-                    </p>
-                  </div>
+
+                  {session.role === "super_admin" && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#FFF1F3]">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isOtpLocked
+                            ? "bg-rose-100 text-rose-800"
+                            : isEnabled
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {isOtpLocked ? "OTP Locked" : isEnabled ? "Access ON" : "Access OFF"}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {isOtpLocked && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAccess(member.id, undefined, true)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-300 px-2 py-1 text-[10px] font-bold text-amber-900"
+                          >
+                            <Unlock className="h-3 w-3" />
+                            Unlock
+                          </button>
+                        )}
+                        {member.role !== "super_admin" && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAccess(member.id, !isEnabled, false)}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold border ${
+                              isEnabled
+                                ? "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
+                                : "bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700"
+                            }`}
+                          >
+                            {isEnabled ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                            {isEnabled ? "Turn OFF" : "Turn ON"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

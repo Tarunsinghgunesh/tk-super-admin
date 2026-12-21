@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   ArrowDownLeft,
@@ -85,11 +86,24 @@ const DEFAULT_FORM = (): EntryFormState => ({
   notes: "",
 });
 
-export default function FinanceCashbookPage() {
+function FinanceCashbookInner() {
   const { data, refreshData, notify } = useVault();
+  const searchParams = useSearchParams();
   const [financeTab, setFinanceTab] = useState<
     "cashbook" | "agency_payouts" | "petrol" | "upi_links"
   >("cashbook");
+
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    if (
+      tab === "cashbook" ||
+      tab === "agency_payouts" ||
+      tab === "petrol" ||
+      tab === "upi_links"
+    ) {
+      setFinanceTab(tab);
+    }
+  }, [searchParams]);
 
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "income" | "expense">("all");
@@ -1036,5 +1050,13 @@ export default function FinanceCashbookPage() {
       </>
       )}
     </AppShell>
+  );
+}
+
+export default function FinanceCashbookPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-[#6B5A60]">Loading Finance Vault...</div>}>
+      <FinanceCashbookInner />
+    </Suspense>
   );
 }

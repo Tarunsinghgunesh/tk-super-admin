@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
-import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import { getSupabaseAdmin, loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { getClientIp } from "@/lib/rateLimit";
 import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
 import { createPetrolLogSchema } from "@/lib/validation";
@@ -15,8 +15,22 @@ export async function GET() {
     );
     if (!auth.ok) return auth.response;
 
-    const db = await loadVaultSnapshot();
-    const logs = db.bike_petrol_logs || [];
+    const sb = getSupabaseAdmin();
+    let logs: BikePetrolLog[] = [];
+    if (sb) {
+      const { data, error } = await sb
+        .from("bike_petrol_logs")
+        .select("*")
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      logs = (data as BikePetrolLog[]) || [];
+    } else {
+      const db = await loadVaultSnapshot();
+      logs = db.bike_petrol_logs || [];
+    }
     const totalKm = Number(logs.reduce((sum, l) => sum + Number(l.total_km || 0), 0).toFixed(1));
     const totalPetrolInr = Number(
       logs.reduce((sum, l) => sum + Number(l.petrol_inr || 0), 0).toFixed(2)

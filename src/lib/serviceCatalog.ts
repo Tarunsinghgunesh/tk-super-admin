@@ -13,7 +13,7 @@ export interface ServiceCatalogItem {
 export const CUSTOM_PLAN_ID = "__custom__";
 
 export const CATALOG_VERTICAL_LABELS: Record<CatalogVertical, string> = {
-  brandboost: "BrandBoost Internal Rate Card (14 Packages)",
+  brandboost: "BrandBoost Internal Rate Card (18 Packages)",
   webcraft: "WebCraft Plans",
   tapserve: "TapServe Plans",
 };
@@ -28,6 +28,13 @@ export const BRANDBOOST_CATALOG_TERMS = [
   "Exclusions: Meta / Instagram Ads budget is separate. Outstation travel outside Bharatpur is borne by the client.",
   "Turnaround: 24–48 hours for single reel edits; scheduled calendar for SMM packages.",
   "Account Safety Note (SMM): TK Media is not responsible or liable if a client's social media account is suspended, disabled, or deleted by the platform for any reason; no guarantee is provided.",
+] as const;
+
+export const TAPSERVE_CATALOG_TERMS = [
+  "Setup Timeline: Digital menu, table QR/NFC standees & KDS/Admin panel live within 3–5 business days.",
+  "Advance Policy: 50% booking advance to initiate setup & print standees; balance upon live venue handover.",
+  "On-Site Support: 1 complimentary venue setup & staff walkthrough (city confirmation prior to deployment).",
+  "Hardware / Extras: Extra NFC table standees, custom 3D interior walkthroughs, and multi-outlet sync quoted per add-on.",
 ] as const;
 
 /**
@@ -256,30 +263,56 @@ export const SERVICE_CATALOG: ServiceCatalogItem[] = [
   {
     id: "ts-cafe-start",
     vertical: "tapserve",
-    plan_name: "TapServe Cafe Starter Setup",
+    categoryGroup: "Cafe & Restaurant",
+    plan_name: "TapServe Cafe Starter",
     description: "QR/NFC Table Ordering + Digital Menu + Kitchen Display System (KDS)",
+    coverageNote: "Up to 10 Tables • 1 Outlet",
     default_unit_price: 10999,
+  },
+  {
+    id: "ts-cafe-growth",
+    vertical: "tapserve",
+    categoryGroup: "Cafe & Restaurant",
+    plan_name: "TapServe Cafe Growth",
+    description: "Everything in Starter + Repeat Guest CRM, Loyalty & Google Review Booster",
+    coverageNote: "Up to 20 Tables • Reviews Flow",
+    default_unit_price: 11999,
   },
   {
     id: "ts-hotel-starter",
     vertical: "tapserve",
+    categoryGroup: "Hotel & Resort",
     plan_name: "TapServe Hotel Starter (10 Tables + 5 Rooms)",
     description: "Food Order + Room Booking + Reception Panel + Owner Panel",
+    coverageNote: "Dining + Rooms Sync",
     default_unit_price: 7599,
   },
   {
     id: "ts-hotel-growth",
     vertical: "tapserve",
+    categoryGroup: "Hotel & Resort",
     plan_name: "TapServe Hotel Growth (15 Tables + 10 Rooms)",
-    description: "Full Ordering + Repeat Guest CRM + Loyalty + Google Review Booster",
+    description: "Full Ordering + Repeat Guest CRM + Loyalty + Analytics & Google Review Booster",
+    coverageNote: "Full Property Suite",
     default_unit_price: 11999,
   },
   {
     id: "ts-standees",
     vertical: "tapserve",
+    categoryGroup: "NFC / QR Hardware",
     plan_name: "TapServe NFC / QR Standees Kit",
     description: "Branded Table/Room Standee Design & Print Setup",
+    coverageNote: "Pack of 10 Table Standees",
     default_unit_price: 2500,
+  },
+  {
+    id: "ts-custom",
+    vertical: "tapserve",
+    categoryGroup: "Enterprise / Multi-Outlet",
+    plan_name: "TapServe Custom Property Setup",
+    description: "Custom rooms/tables, multi-outlet KDS routing & bespoke integrations",
+    coverageNote: "Add-on priced per venue",
+    default_unit_price: 19999,
   },
 ];
 

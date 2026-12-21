@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
   AlertCircle,
@@ -16,6 +17,7 @@ import {
   Power,
   Printer,
   QrCode,
+  Share2,
   ShieldCheck,
   Sliders,
   Sparkles,
@@ -44,12 +46,41 @@ import {
   tapservePropertyToInvoice,
 } from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
+import { SERVICE_CATALOG, TAPSERVE_CATALOG_TERMS } from "@/lib/serviceCatalog";
 import { Property } from "@/types/vault";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 export default function TapServePage() {
-  const { data, loading, refreshData, notify } = useVault();
+  const { data, session, permissions, loading, refreshData, notify } = useVault();
+  const tapserveCatalog = SERVICE_CATALOG.filter((s) => s.vertical === "tapserve");
+  const [copiedPkgId, setCopiedPkgId] = useState<string | null>(null);
+
+  function copyTapServeQuote(pkg: (typeof tapserveCatalog)[number]) {
+    const text = `TK Web Solutions — ${pkg.plan_name}\nSetup Investment: ₹${pkg.default_unit_price.toLocaleString("en-IN")}\nIncludes: ${pkg.description}\n\n• 50% advance to confirm venue setup\n• Live Demo: https://the-katha-cafe-3d.vercel.app/`;
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedPkgId(pkg.id);
+      notify("TapServe Quote Copied", `${pkg.plan_name} ready to paste.`);
+      setTimeout(() => setCopiedPkgId(null), 1800);
+    });
+  }
+
+  function shareAllTapServeWhatsapp() {
+    const lines = [
+      "*TK Web Solutions — TapServe Hospitality Packages*",
+      "",
+      ...tapserveCatalog.map(
+        (p) => `• *${p.plan_name}* — ₹${p.default_unit_price.toLocaleString("en-IN")} (${p.description})`
+      ),
+      "",
+      `*Terms:* ${TAPSERVE_CATALOG_TERMS.slice(0, 2).join(" | ")}`,
+    ];
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  }
 
   const [chartsReady, setChartsReady] = useState(false);
   const [onboardOpen, setOnboardOpen] = useState(false);
@@ -574,6 +605,96 @@ export default function TapServePage() {
         <div className="glass-card rounded-2xl h-64 animate-pulse" />
       ) : (
         <div className="space-y-6">
+          {/* Internal TapServe Rate Card & Quote Builder */}
+          <div className="glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#6E142C]">
+                  TapServe Internal Rate Card ({tapserveCatalog.length} Packages)
+                </h2>
+                <p className="text-xs text-[#6B5A60]">
+                  Client-safe pricing &amp; scope • Internal split (20% Agency Fund + 16%×5 equal member share) stays strictly inside Vault
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={shareAllTapServeWhatsapp}
+                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                Share Catalogue on WhatsApp
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {tapserveCatalog.map((pkg) => (
+                <div
+                  key={pkg.id}
+                  className="rounded-xl border border-[#FDE2E7] bg-[#FFF8F9] p-3.5 flex flex-col justify-between gap-2.5"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-xs font-extrabold text-[#6E142C]">{pkg.plan_name}</p>
+                      <span className="shrink-0 rounded-full bg-white border border-[#FDE2E7] px-2 py-0.5 text-[11px] font-black text-[#8B1E3F]">
+                        ₹{pkg.default_unit_price.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#5E4A51] mt-1 leading-relaxed">
+                      {pkg.description}
+                    </p>
+                    {pkg.coverageNote && (
+                      <p className="text-[10px] font-bold text-[#8B1E3F] mt-1">{pkg.coverageNote}</p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => copyTapServeQuote(pkg)}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white border border-[#FDE2E7] px-2.5 py-1 text-[11px] font-bold text-[#6E142C] hover:bg-[#FFF1F3]"
+                    >
+                      {copiedPkgId === pkg.id ? (
+                        <Check className="h-3 w-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                      {copiedPkgId === pkg.id ? "Copied" : "Copy Quote"}
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(
+                        `Namaste! *TK Web Solutions — ${pkg.plan_name}*\nInvestment: ₹${pkg.default_unit_price.toLocaleString("en-IN")}\nIncludes: ${pkg.description}\n50% advance to confirm setup.`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-[#8B1E3F] text-white px-2.5 py-1 text-[11px] font-bold hover:opacity-90"
+                    >
+                      WhatsApp
+                    </a>
+                    {(permissions.canGenerateCustomUpiLink || session.role === "super_admin") && (
+                      <Link
+                        href={`/finance?tab=upi_links&vertical=tapserve&service=${encodeURIComponent(
+                          pkg.plan_name
+                        )}&amount=${pkg.default_unit_price}`}
+                        className="min-h-[38px] inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        <QrCode className="h-3 w-3" />
+                        UPI Link / QR
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl bg-[#FFF1F3]/80 border border-[#FDE2E7] p-3.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5E4A51]">
+              <span>
+                <strong className="text-[#6E142C]">Internal Settlement Rule (Vault Only):</strong>{" "}
+                20% Agency Fund retained first → remaining 80% split 16% each across Tarun, Krishna, Dinesh, Anirudh &amp; Prince.
+              </span>
+              <span>{TAPSERVE_CATALOG_TERMS[0]}</span>
+            </div>
+          </div>
+
           {/* Top Action & Global Commission Manager */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <form

@@ -20,10 +20,11 @@ export interface RevenueSplitBreakdown {
  * NEVER expose percentages or payout breakdowns on public tkwebsolutions.in routes.
  *
  * Rules:
- * - 20% Agency Fund on EVERY incoming client payment
- * - WebCraft: 80% Tarun Singh
- * - BrandBoost: 40% Anirudh Singh, 25% Prince, 15% Krishna Lodhi
- * - TapServe: 16% each across all 5 team members (Tarun, Krishna, Dinesh, Anirudh, Prince)
+ * - Agency-First Settlement: 100% of client payments are received by TK Web Solutions first;
+ *   20% is retained in Agency Fund before internal payouts/salaries are transferred.
+ * - BrandBoost: 20% Agency Fund, 40% Anirudh Singh, 20% Krishna Lodhi, 20% Prince
+ * - WebCraft: 20% Agency Fund, 80% Tarun Singh
+ * - TapServe: 20% Agency Fund, 16% each across all 5 members (Tarun, Krishna, Dinesh, Anirudh, Prince)
  */
 export function calculateInternalRevenueSplit(
   vertical: VerticalType,
@@ -43,7 +44,7 @@ export function calculateInternalRevenueSplit(
           memberName: "Tarun Singh",
           roleLabel: "Founder & Architect",
           percentage: 80,
-          amount: cleanGross - agencyFundAmount,
+          amount: Math.max(0, cleanGross - agencyFundAmount),
         },
       ],
     };
@@ -51,8 +52,8 @@ export function calculateInternalRevenueSplit(
 
   if (vertical === "brandboost") {
     const anirudh = Math.round(cleanGross * 0.4);
-    const prince = Math.round(cleanGross * 0.25);
-    const krishna = Math.max(0, cleanGross - agencyFundAmount - anirudh - prince);
+    const krishna = Math.round(cleanGross * 0.2);
+    const prince = Math.max(0, cleanGross - agencyFundAmount - anirudh - krishna);
     return {
       vertical,
       grossAmount: cleanGross,
@@ -60,8 +61,8 @@ export function calculateInternalRevenueSplit(
       agencyFundAmount,
       memberAllocations: [
         { memberName: "Anirudh Singh", roleLabel: "Media Head", percentage: 40, amount: anirudh },
-        { memberName: "Prince", roleLabel: "Media Team", percentage: 25, amount: prince },
-        { memberName: "Krishna Lodhi", roleLabel: "Manager", percentage: 15, amount: krishna },
+        { memberName: "Krishna Lodhi", roleLabel: "Manager", percentage: 20, amount: krishna },
+        { memberName: "Prince", roleLabel: "Media Team", percentage: 20, amount: prince },
       ],
     };
   }

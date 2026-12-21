@@ -486,3 +486,9 @@ CREATE TABLE IF NOT EXISTS public.review_requests (
 CREATE INDEX IF NOT EXISTS idx_review_requests_sent ON public.review_requests (sent_at DESC);
 ALTER TABLE public.review_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.review_requests FROM anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 17. Per-Member Access Control & OTP Lockout (Super Admin Managed)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.app_settings
+  ADD COLUMN IF NOT EXISTS team_access_controls JSONB NOT NULL DEFAULT '{}'::JSONB;

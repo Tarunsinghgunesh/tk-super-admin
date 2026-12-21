@@ -33,6 +33,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact, formatIstSyncTime } from "@/lib/istTime";
+import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 
 const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
@@ -175,9 +176,11 @@ export default function OverviewDashboardPage() {
             </Link>
             <Link href="/brandboost" className="glass-card rounded-2xl p-5 hover:border-[#8B1E3F]/40">
               <p className="text-xs font-bold uppercase text-[#6B5A60]">BrandBoost Packages</p>
-              <p className="text-3xl font-black text-[#1F171A] mt-1">14</p>
+              <p className="text-3xl font-black text-[#1F171A] mt-1">
+                {SERVICE_CATALOG.filter((s) => s.vertical === "brandboost").length}
+              </p>
               <p className="text-xs text-[#8B1E3F] font-semibold mt-1">
-                View Internal Media Rate Card →
+                View Rate Card &amp; Terms →
               </p>
             </Link>
             <div className="glass-pink rounded-2xl p-5">
