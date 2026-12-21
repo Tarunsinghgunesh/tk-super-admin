@@ -222,6 +222,25 @@ export default function OverviewDashboardPage() {
               </div>
             )}
           </div>
+
+          {(data.team_agreements || []).length > 0 && (
+            <div className="glass-pink rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#6E142C]">
+                  Official Team Agreement Dispatched ({(data.team_agreements || []).length})
+                </h2>
+                <p className="text-xs text-[#5E4A51]">
+                  Download your PDF copy &amp; acknowledge terms in Team Board.
+                </p>
+              </div>
+              <Link
+                href="/team"
+                className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold shadow"
+              >
+                Open Agreement →
+              </Link>
+            </div>
+          )}
         </div>
       ) : session.role === "account_manager" ? (
         <div className="space-y-6">
@@ -274,6 +293,24 @@ export default function OverviewDashboardPage() {
               Open Accounts &amp; UPI Console →
             </Link>
           </div>
+          {(data.team_agreements || []).length > 0 && (
+            <div className="glass-pink rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#6E142C]">
+                  Official Team Agreement Dispatched ({(data.team_agreements || []).length})
+                </h2>
+                <p className="text-xs text-[#5E4A51]">
+                  Download your PDF copy &amp; acknowledge terms in Team Board.
+                </p>
+              </div>
+              <Link
+                href="/team"
+                className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold shadow"
+              >
+                Open Agreement →
+              </Link>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-6">

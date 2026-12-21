@@ -39,6 +39,7 @@ export function ClientCommunicationActions({
   const advanceAmount = computeAdvanceAmount(invoice);
 
   const invoicePayload = {
+    invoice_id: invoice.id,
     invoice_number: invoice.invoice_number,
     invoice_date: invoice.invoice_date || invoice.created_at.slice(0, 10),
     due_date: invoice.due_date,

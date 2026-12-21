@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Image from "next/image";
 import { CheckCircle2, IndianRupee, Lock, Plus, ShieldCheck, Unlock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { TeamAgreementsSection } from "@/components/TeamAgreementsSection";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { TEAM_ROSTER } from "@/lib/rbac";
@@ -461,6 +462,8 @@ export default function TeamApprovalsPage() {
               </div>
             )}
           </div>
+
+          <TeamAgreementsSection mode="member_dashboard" />
         </div>
       )}
 

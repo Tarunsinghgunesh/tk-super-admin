@@ -5,20 +5,26 @@ import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  Download,
   FileCheck2,
   FileSpreadsheet,
   IndianRupee,
   Loader2,
+  Mail,
   Plus,
   Printer,
+  Users,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ClientCommunicationActions } from "@/components/ClientCommunicationActions";
 import { ComboPlanRows } from "@/components/ComboPlanRows";
 import { InvoiceDocument } from "@/components/InvoiceDocument";
 import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
+import { SendPdfEmailModal } from "@/components/SendPdfEmailModal";
+import { TeamAgreementsSection } from "@/components/TeamAgreementsSection";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
+import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { computeInvoiceTotals, syncPaymentToCashbook } from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
 import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
@@ -69,7 +75,8 @@ const formatINR = (v: number) => `₹${Math.round(v).toLocaleString("en-IN")}`;
 
 function BillingStudioInner() {
   const searchParams = useSearchParams();
-  const { data, permissions, loading, refreshData, notify } = useVault();
+  const { data, session, permissions, loading, refreshData, notify } = useVault();
+  const isSuperAdmin = session.role === "super_admin";
 
   const existingClientOptions = React.useMemo(() => {
     if (!data) return [];
@@ -122,12 +129,20 @@ function BillingStudioInner() {
     return list;
   }, [data]);
 
-  const [activeTab, setActiveTab] = useState<"invoices" | "agreements">("invoices");
+  const [activeTab, setActiveTab] = useState<"invoices" | "agreements" | "team_agreements">(
+    searchParams.get("tab") === "team_agreements" ? "team_agreements" : "invoices"
+  );
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [selectedAgreement, setSelectedAgreement] = useState<Agreement | null>(null);
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [agreementModalOpen, setAgreementModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [pdfEmailModal, setPdfEmailModal] = useState<
+    | { docType: "invoice"; invoice: Invoice }
+    | { docType: "client_agreement"; agreement: Agreement }
+    | null
+  >(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
   const [invSaving, setInvSaving] = useState(false);
   const [invError, setInvError] = useState<string | null>(null);
   const [agrSaving, setAgrSaving] = useState(false);
@@ -411,6 +426,36 @@ function BillingStudioInner() {
     }
   }
 
+  async function handleDownloadDocumentPdf(
+    type: "invoice" | "client_agreement",
+    id: string,
+    filename: string
+  ) {
+    setDownloadingPdfId(id);
+    try {
+      const res = await fetch(`/api/pdf?type=${type}&id=${encodeURIComponent(id)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify("PDF Download Failed", err.error || "Could not generate PDF.", "error");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify("PDF Downloaded", `${filename} saved.`);
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  }
+
   async function handleBillingSummaryExport(format: "xlsx" | "pdf") {
     if (!data) return;
     const invRows = data.invoices.map((i) => {
@@ -527,8 +572,21 @@ function BillingStudioInner() {
                 }`}
               >
                 <FileCheck2 className="h-4 w-4" />
-                Agreements ({data.agreements.length})
+                Client Agreements ({data.agreements.length})
               </button>
+              {isSuperAdmin && (
+                <button
+                  onClick={() => setActiveTab("team_agreements")}
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+                    activeTab === "team_agreements"
+                      ? "bg-[#8B1E3F] text-white shadow"
+                      : "text-[#6E142C]"
+                  }`}
+                >
+                  <Users className="h-4 w-4" />
+                  Team Agreements ({(data.team_agreements || []).length})
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -574,6 +632,9 @@ function BillingStudioInner() {
             </div>
           </div>
 
+          {activeTab === "team_agreements" && isSuperAdmin ? (
+            <TeamAgreementsSection mode="super_admin_billing" />
+          ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left List */}
             <div className="no-print lg:col-span-4 space-y-3">
@@ -613,6 +674,11 @@ function BillingStudioInner() {
                         </div>
                         <p className="text-sm font-bold text-[#1F171A] mt-1">{inv.business_name}</p>
                         <p className="text-[11px] text-[#6B5A60]">{inv.client_name}</p>
+                        {inv.pdf_emailed_at && (
+                          <p className="text-[10px] font-semibold text-emerald-700 mt-1">
+                            PDF Emailed: {formatIstRelativeAndExact(inv.pdf_emailed_at)}
+                          </p>
+                        )}
                         <div className="flex items-center justify-between text-xs mt-2 pt-2 border-t border-[#FDE2E7]">
                           <span className="text-emerald-700 font-bold">
                             Paid: {formatINR(paid)}
@@ -658,6 +724,11 @@ function BillingStudioInner() {
                       </div>
                       <p className="text-sm font-bold text-[#1F171A] mt-1">{agr.business_name}</p>
                       <p className="text-xs text-[#6B5A60] truncate">{agr.title}</p>
+                      {agr.pdf_emailed_at && (
+                        <p className="text-[10px] font-semibold text-emerald-700 mt-1">
+                          PDF Emailed: {formatIstRelativeAndExact(agr.pdf_emailed_at)}
+                        </p>
+                      )}
                     </div>
                   ))}
             </div>
@@ -673,7 +744,32 @@ function BillingStudioInner() {
                       onDone={refreshData}
                       notify={notify}
                     />
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPdfEmailModal({ docType: "invoice", invoice: selectedInvoice })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#F3C6D0] hover:bg-[#FDE2E7] text-[#6E142C] px-3 py-2 text-xs font-bold"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                        Email PDF + Greeting
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdfId === selectedInvoice.id}
+                        onClick={() =>
+                          handleDownloadDocumentPdf(
+                            "invoice",
+                            selectedInvoice.id,
+                            `${selectedInvoice.invoice_number}.pdf`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#F3C6D0] hover:bg-[#FDE2E7] text-[#6E142C] px-3 py-2 text-xs font-bold"
+                      >
+                        <Download className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                        Download PDF
+                      </button>
                       <button
                         onClick={() => setPaymentModalOpen(true)}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-bold shadow"
@@ -686,7 +782,7 @@ function BillingStudioInner() {
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-3.5 py-2 text-xs font-bold shadow"
                       >
                         <Printer className="h-4 w-4" />
-                        Print / Save PDF
+                        Print
                       </button>
                     </div>
                   </div>
@@ -697,13 +793,41 @@ function BillingStudioInner() {
 
               {activeTab === "agreements" && selectedAgreement && (
                 <>
-                  <div className="no-print flex justify-end">
+                  <div className="no-print flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPdfEmailModal({
+                          docType: "client_agreement",
+                          agreement: selectedAgreement,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
+                    >
+                      <Mail className="h-3.5 w-3.5" />
+                      Email PDF + Greeting
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloadingPdfId === selectedAgreement.id}
+                      onClick={() =>
+                        handleDownloadDocumentPdf(
+                          "client_agreement",
+                          selectedAgreement.id,
+                          `${selectedAgreement.agreement_number}.pdf`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#FFF1F3] border border-[#F3C6D0] hover:bg-[#FDE2E7] text-[#6E142C] px-4 py-2 text-xs font-bold"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                      Download PDF
+                    </button>
                     <button
                       onClick={() => window.print()}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
                     >
                       <Printer className="h-4 w-4" />
-                      Print / Download PDF
+                      Print
                     </button>
                   </div>
                   <div className="print-only-area bg-white rounded-3xl border-2 border-[#FDE2E7] shadow-xl overflow-hidden">
@@ -830,7 +954,44 @@ function BillingStudioInner() {
               )}
             </div>
           </div>
+          )}
         </div>
+      )}
+
+      {pdfEmailModal && pdfEmailModal.docType === "invoice" && (
+        <SendPdfEmailModal
+          docType="invoice"
+          docId={pdfEmailModal.invoice.id}
+          docNumber={pdfEmailModal.invoice.invoice_number}
+          pdfFilename={`${pdfEmailModal.invoice.invoice_number}.pdf`}
+          defaultToEmail={pdfEmailModal.invoice.client_email || ""}
+          defaultGreeting={`Namaste ${pdfEmailModal.invoice.client_name} ji,`}
+          defaultSubject={`Invoice ${pdfEmailModal.invoice.invoice_number} — ${pdfEmailModal.invoice.business_name} | TK Web Solutions`}
+          defaultMessageBody={`Hope you are doing well!\n\nPlease find attached your official PDF invoice (${pdfEmailModal.invoice.invoice_number}) for ${pdfEmailModal.invoice.business_name}. Total amount: ${formatINR(pdfEmailModal.invoice.total_amount)} (Balance Due: ${formatINR(computeInvoiceTotals(pdfEmailModal.invoice).due)}).\n\nPayment can be made via UPI (${data?.settings.default_upi_vpa || "tarun.8240@ptyes"}).`}
+          onClose={() => setPdfEmailModal(null)}
+          onSuccess={async ({ to }) => {
+            notify("Invoice PDF Emailed", `Attached PDF delivered to ${to}.`, "success", true);
+            await refreshData();
+          }}
+        />
+      )}
+
+      {pdfEmailModal && pdfEmailModal.docType === "client_agreement" && (
+        <SendPdfEmailModal
+          docType="client_agreement"
+          docId={pdfEmailModal.agreement.id}
+          docNumber={pdfEmailModal.agreement.agreement_number}
+          pdfFilename={`${pdfEmailModal.agreement.agreement_number}.pdf`}
+          defaultToEmail={pdfEmailModal.agreement.client_email || ""}
+          defaultGreeting={`Namaste ${pdfEmailModal.agreement.client_name} ji,`}
+          defaultSubject={`Official Service Agreement ${pdfEmailModal.agreement.agreement_number} — ${pdfEmailModal.agreement.business_name} | TK Web Solutions`}
+          defaultMessageBody={`Thank you for partnering with TK Web Solutions!\n\nPlease find attached your official Service Agreement (${pdfEmailModal.agreement.agreement_number}) for ${pdfEmailModal.agreement.business_name} effective ${pdfEmailModal.agreement.effective_date}.\n\nKindly review the deliverables, payment milestones, and Agency-First settlement terms attached in the PDF.`}
+          onClose={() => setPdfEmailModal(null)}
+          onSuccess={async ({ to }) => {
+            notify("Agreement PDF Emailed", `Attached PDF delivered to ${to}.`, "success", true);
+            await refreshData();
+          }}
+        />
       )}
 
       {paymentModalOpen && selectedInvoice && (

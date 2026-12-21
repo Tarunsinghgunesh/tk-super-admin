@@ -19,6 +19,7 @@ import {
   QuickLink,
   ReviewRequestRecord,
   TapServeLedgerEntry,
+  TeamAgreement,
   TeamPayoutRecord,
   TeamTask,
   VaultDatabase,
@@ -109,6 +110,9 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     brandboost_clients: normalizedBrandboost,
     invoices: normalizedInvoices,
     agreements: rawDb.agreements ?? seed.agreements,
+    team_agreements: Array.isArray(rawDb.team_agreements)
+      ? rawDb.team_agreements
+      : [],
     inbox_messages: rawDb.inbox_messages ?? seed.inbox_messages,
     team_tasks: rawDb.team_tasks ?? seed.team_tasks,
     bike_petrol_logs: Array.isArray(rawDb.bike_petrol_logs)
@@ -191,6 +195,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     brandRes,
     invRes,
     agrRes,
+    teamAgrRes,
     inboxRes,
     tasksRes,
     petrolRes,
@@ -210,6 +215,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     sb.from("brandboost_clients").select("*").order("created_at", { ascending: false }),
     sb.from("invoices").select("*").order("created_at", { ascending: false }),
     sb.from("agreements").select("*").order("created_at", { ascending: false }),
+    sb.from("team_agreements").select("*").order("created_at", { ascending: false }),
     sb.from("inbox_messages").select("*").order("created_at", { ascending: false }),
     sb.from("team_tasks").select("*").order("created_at", { ascending: false }),
     sb.from("bike_petrol_logs").select("*").order("date", { ascending: false }),
@@ -232,6 +238,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     brandboost_clients: (brandRes.data as BrandBoostClient[]) || [],
     invoices: (invRes.data as Invoice[]) || [],
     agreements: (agrRes.data as Agreement[]) || [],
+    team_agreements: teamAgrRes.error ? [] : ((teamAgrRes.data as TeamAgreement[]) || []),
     inbox_messages: (inboxRes.data as InboxMessage[]) || [],
     team_tasks: (tasksRes.data as TeamTask[]) || [],
     bike_petrol_logs: petrolRes.error ? [] : ((petrolRes.data as BikePetrolLog[]) || []),
@@ -245,6 +252,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     counters: {
       invoice_seq: (invRes.data?.length || 0) + 100,
       agreement_seq: (agrRes.data?.length || 0) + 100,
+      team_agreement_seq: (teamAgrRes.data?.length || 0) + 100,
       property_seq: (propsRes.data?.length || 0) + 100,
     },
   });

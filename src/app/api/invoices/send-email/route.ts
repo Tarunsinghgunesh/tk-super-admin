@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { renderPrintableInvoiceHtml } from "@/lib/invoiceHtml";
 import { requireVaultRoles } from "@/lib/auth";
-import { loadVaultSnapshot, recordAuditLog } from "@/lib/db";
+import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { createInvoiceViewToken } from "@/lib/invoiceToken";
+import { loadServerPdfAssets } from "@/lib/pdfAssetsServer";
+import { generateClientInvoicePdf } from "@/lib/pdfGenerator";
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeEmail, sanitizeText } from "@/lib/sanitize";
 import { sendInvoiceEmailSchema } from "@/lib/validation";
@@ -79,17 +80,25 @@ export async function POST(req: Request) {
         ? { label: "PARTIALLY PAID", bg: "#d97706" }
         : { label: "UNPAID", bg: "#8B1E3F" };
 
-  const greetingHtml = isAdvance
-    ? `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji! Here is your <strong>50% Advance Payment Request</strong> from <strong>${escapeHtml(s.company_name)}</strong>. <em>Advance confirm hote hi hum aaj hi kaam start kar denge.</em>`
-    : paidToDate > 0 && !d.reminder_only
-      ? `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji, thank you so much for your payment! We truly appreciate your trust in <strong>${escapeHtml(s.company_name)}</strong>.`
-      : `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji, hope you're doing well! Here is your official invoice / gentle payment reminder from <strong>${escapeHtml(s.company_name)}</strong>.`;
+  const greetingHtml = d.greeting?.trim()
+    ? `${escapeHtml(d.greeting.trim())}`
+    : isAdvance
+      ? `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji! Here is your <strong>50% Advance Payment Request</strong> from <strong>${escapeHtml(s.company_name)}</strong>. <em>Advance confirm hote hi hum aaj hi kaam start kar denge.</em>`
+      : paidToDate > 0 && !d.reminder_only
+        ? `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji, thank you so much for your payment! We truly appreciate your trust in <strong>${escapeHtml(s.company_name)}</strong>.`
+        : `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji, hope you're doing well! Here is your official invoice / gentle payment reminder from <strong>${escapeHtml(s.company_name)}</strong>.`;
 
-  const subject = isAdvance
-    ? `50% Advance Request (${formatINR(advanceAmount)}): ${d.business_name} | ${s.company_name}`
-    : d.reminder_only
-      ? `Payment Reminder: ${d.invoice_number} — Balance Due ${formatINR(balanceDue)} | ${s.company_name}`
-      : `Invoice ${d.invoice_number} (${statusPill.label}) — ${d.business_name} | ${s.company_name}`;
+  const customBodyHtml = d.custom_body?.trim()
+    ? `<p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#1F171A;white-space:pre-line;">${escapeHtml(d.custom_body.trim())}</p>`
+    : "";
+
+  const subject = d.custom_subject?.trim()
+    ? sanitizeText(d.custom_subject.trim(), 220)
+    : isAdvance
+      ? `50% Advance Request (${formatINR(advanceAmount)}): ${d.business_name} | ${s.company_name}`
+      : d.reminder_only
+        ? `Payment Reminder: ${d.invoice_number} — Balance Due ${formatINR(balanceDue)} | ${s.company_name}`
+        : `Invoice ${d.invoice_number} (${statusPill.label}) — ${d.business_name} | ${s.company_name}`;
 
   const itemRowsHtml = d.items
     .map(
@@ -156,7 +165,8 @@ export async function POST(req: Request) {
     : `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(s.company_name)}&am=${upiAmount}&cu=INR&tn=${encodeURIComponent(d.invoice_number)}`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
 
-  const attachmentHtml = renderPrintableInvoiceHtml(
+  const assets = await loadServerPdfAssets();
+  const pdfBytes = await generateClientInvoicePdf(
     {
       invoice_number: d.invoice_number,
       invoice_date: d.invoice_date,
@@ -175,7 +185,7 @@ export async function POST(req: Request) {
       exp: Math.floor(Date.now() / 1000) + 90 * 86400,
     },
     s,
-    false
+    assets
   );
 
   const html = `
@@ -197,6 +207,7 @@ export async function POST(req: Request) {
 
     <div style="padding:22px 24px;">
       <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#1F171A;">${greetingHtml}</p>
+      ${customBodyHtml}
 
       <div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:12px;color:#5E4A51;">
         <strong style="color:#6E142C;">Business:</strong> ${escapeHtml(d.business_name)} &nbsp;|&nbsp;
@@ -303,8 +314,8 @@ export async function POST(req: Request) {
       html,
       attachments: [
         {
-          filename: `${sanitizeText(d.invoice_number, 60)}.html`,
-          content: Buffer.from(attachmentHtml, "utf8").toString("base64"),
+          filename: `${sanitizeText(d.invoice_number, 60).replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`,
+          content: Buffer.from(pdfBytes).toString("base64"),
         },
       ],
     }),
@@ -327,6 +338,28 @@ export async function POST(req: Request) {
     );
   }
 
+  const nowIso = new Date().toISOString();
+  await mutateLocalOrSupabase(
+    async (sb) => {
+      if (d.invoice_id) {
+        await sb.from("invoices").update({ pdf_emailed_at: nowIso }).eq("id", d.invoice_id);
+      } else {
+        await sb
+          .from("invoices")
+          .update({ pdf_emailed_at: nowIso })
+          .eq("invoice_number", d.invoice_number);
+      }
+      return true;
+    },
+    (localDb) => {
+      const rec = localDb.invoices.find(
+        (i) => (d.invoice_id && i.id === d.invoice_id) || i.invoice_number === d.invoice_number
+      );
+      if (rec) rec.pdf_emailed_at = nowIso;
+      return true;
+    }
+  );
+
   try {
     await recordAuditLog({
       actor: auth.session.name,
@@ -337,13 +370,19 @@ export async function POST(req: Request) {
           : "INVOICE_EMAIL_SENT",
       target: `${sanitizeText(d.invoice_number, 60)} -> ${toEmail}`,
       new_value: isAdvance
-        ? `50% Advance=${formatINR(advanceAmount)}, Remaining=${formatINR(remainingAfterAdvance)}, ResendID=${resendJson.id || "ok"}`
-        : `Paid=${formatINR(paidToDate)}, Due=${formatINR(balanceDue)}, ResendID=${resendJson.id || "ok"}`,
+        ? `50% Advance=${formatINR(advanceAmount)}, Remaining=${formatINR(remainingAfterAdvance)}, PDF attached, pdf_emailed_at=${nowIso}, ResendID=${resendJson.id || "ok"}`
+        : `Paid=${formatINR(paidToDate)}, Due=${formatINR(balanceDue)}, PDF attached, pdf_emailed_at=${nowIso}, ResendID=${resendJson.id || "ok"}`,
       ip_address: getClientIp(req.headers),
     });
   } catch (auditErr) {
     console.error("[SEND_EMAIL_AUDIT_ERROR]", auditErr);
   }
 
-  return NextResponse.json({ ok: true, id: resendJson.id || null, to: toEmail, pdfUrl: pdfViewUrl });
+  return NextResponse.json({
+    ok: true,
+    id: resendJson.id || null,
+    to: toEmail,
+    pdfUrl: pdfViewUrl,
+    pdf_emailed_at: nowIso,
+  });
 }

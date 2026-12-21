@@ -730,6 +730,7 @@ export function createInitialSeed(): VaultDatabase {
     bike_petrol_logs: [],
     payout_records: [],
     custom_upi_links: [],
+    team_agreements: [],
     push_subscriptions: [],
     cashbook_entries: [],
     audit_logs: [
@@ -767,6 +768,7 @@ export function createInitialSeed(): VaultDatabase {
     counters: {
       invoice_seq: 103,
       agreement_seq: 101,
+      team_agreement_seq: 100,
       property_seq: 104,
     },
   };

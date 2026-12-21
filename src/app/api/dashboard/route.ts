@@ -14,6 +14,17 @@ export async function GET() {
   // Strictly scope payload based on authenticated role
   const scopedSnapshot = { ...snapshot };
 
+  // Explicit Dispatch Gate for Team Member Agreements:
+  // Non-super-admin roles ONLY see agreements explicitly dispatched ("sent" or "acknowledged") to THEM.
+  if (session.role !== "super_admin") {
+    scopedSnapshot.team_agreements = (snapshot.team_agreements || []).filter(
+      (a) =>
+        a.status !== "draft" &&
+        (a.member_email.toLowerCase() === session.email.toLowerCase() ||
+          a.member_name.toLowerCase() === session.name.toLowerCase())
+    );
+  }
+
   if (!permissions.canViewCashbookAndAgencyFund) {
     scopedSnapshot.cashbook_entries = [];
     scopedSnapshot.bike_petrol_logs = [];

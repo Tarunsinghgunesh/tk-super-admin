@@ -233,6 +233,7 @@ export const updateInvoiceSchema = z.object({
 });
 
 export const sendInvoiceEmailSchema = z.object({
+  invoice_id: z.string().max(120).optional(),
   to_email: z.string().email().max(150),
   invoice_number: z.string().min(2).max(80),
   invoice_date: z.string().min(4).max(30),
@@ -271,6 +272,40 @@ export const sendInvoiceEmailSchema = z.object({
   reminder_only: z.boolean().default(false),
   advance_request: z.boolean().default(false),
   advance_amount: numZero(50000000).optional(),
+  greeting: z.string().max(400).optional(),
+  custom_subject: z.string().max(220).optional(),
+  custom_body: z.string().max(4000).optional(),
+});
+
+export const createTeamAgreementSchema = z.object({
+  member_id: z.string().trim().min(2).max(80),
+  member_name: z.enum(["Tarun Singh", "Krishna Lodhi", "Dinesh Suman", "Anirudh Singh", "Prince"]),
+  member_email: z.string().email().max(150),
+  member_role_label: z.string().trim().min(2).max(160),
+  title: z.string().trim().min(3, "Agreement title is required").max(200),
+  effective_date: z.string().max(40).optional().default(""),
+  payout_notes: z.string().max(1000).optional().default(""),
+  clauses: z.array(z.string().min(1).max(600)).default([]),
+  terms: z.string().trim().min(10, "Agreement terms are required").max(8000),
+});
+
+export const updateTeamAgreementSchema = z.object({
+  id: z.string().min(1),
+  action: z.enum(["update_draft", "dispatch", "acknowledge"]).default("update_draft"),
+  title: z.string().trim().min(3).max(200).optional(),
+  effective_date: z.string().max(40).optional(),
+  payout_notes: z.string().max(1000).optional(),
+  clauses: z.array(z.string().min(1).max(600)).optional(),
+  terms: z.string().trim().min(10).max(8000).optional(),
+});
+
+export const sendDocumentPdfEmailSchema = z.object({
+  doc_type: z.enum(["invoice", "client_agreement", "team_agreement"]),
+  doc_id: z.string().min(1).max(120),
+  to_email: z.string().email("Valid recipient email is required").max(150),
+  greeting: z.string().trim().min(1, "Greeting is required").max(400),
+  subject: z.string().trim().min(2, "Subject is required").max(220),
+  message_body: z.string().trim().min(2, "Message body is required").max(4000),
 });
 
 export const createAgreementSchema = z.object({

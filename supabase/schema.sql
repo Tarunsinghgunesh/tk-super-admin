@@ -492,3 +492,36 @@ REVOKE ALL ON public.review_requests FROM anon, authenticated;
 -- ---------------------------------------------------------------------------
 ALTER TABLE public.app_settings
   ADD COLUMN IF NOT EXISTS team_access_controls JSONB NOT NULL DEFAULT '{}'::JSONB;
+
+-- ---------------------------------------------------------------------------
+-- 18. Team Member Agreements (Gated Dispatch + PDF Email Tracking)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS pdf_emailed_at TIMESTAMPTZ;
+ALTER TABLE public.agreements ADD COLUMN IF NOT EXISTS pdf_emailed_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS public.team_agreements (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  agreement_number TEXT NOT NULL UNIQUE,
+  member_id TEXT NOT NULL,
+  member_name TEXT NOT NULL CHECK (member_name IN ('Tarun Singh', 'Krishna Lodhi', 'Dinesh Suman', 'Anirudh Singh', 'Prince')),
+  member_email TEXT NOT NULL,
+  member_role_label TEXT NOT NULL,
+  title TEXT NOT NULL,
+  effective_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  payout_notes TEXT NOT NULL DEFAULT '',
+  clauses JSONB NOT NULL DEFAULT '[]'::JSONB,
+  terms TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'sent', 'acknowledged')),
+  sent_at TIMESTAMPTZ,
+  sent_by TEXT,
+  acknowledged_at TIMESTAMPTZ,
+  acknowledged_ip TEXT,
+  pdf_emailed_at TIMESTAMPTZ,
+  prepared_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_team_agreements_member ON public.team_agreements (member_id, status);
+ALTER TABLE public.team_agreements ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.team_agreements FROM anon, authenticated;

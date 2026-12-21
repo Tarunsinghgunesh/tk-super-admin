@@ -194,6 +194,7 @@ export interface Invoice {
   payment_status: "unpaid" | "partial" | "paid" | "overdue";
   due_date: string;
   notes: string;
+  pdf_emailed_at?: string | null;
   google_review_sent_at?: string | null;
   review_service_tag?: string | null;
   review_channel?: "whatsapp" | "email" | null;
@@ -219,7 +220,33 @@ export interface Agreement {
   end_date: string | null;
   status: "draft" | "sent" | "signed" | "active" | "expired";
   terms: string;
+  pdf_emailed_at?: string | null;
   created_at: string;
+}
+
+export type TeamAgreementStatus = "draft" | "sent" | "acknowledged";
+
+export interface TeamAgreement {
+  id: string;
+  agreement_number: string;
+  member_id: string;
+  member_name: TeamMember;
+  member_email: string;
+  member_role_label: string;
+  title: string;
+  effective_date: string;
+  payout_notes: string;
+  clauses: string[];
+  terms: string;
+  status: TeamAgreementStatus;
+  sent_at?: string | null;
+  sent_by?: string | null;
+  acknowledged_at?: string | null;
+  acknowledged_ip?: string | null;
+  pdf_emailed_at?: string | null;
+  prepared_by?: string;
+  created_at: string;
+  updated_at?: string;
 }
 
 export type InboxChannel = "gmail" | "whatsapp" | "instagram" | "website_lead";
@@ -376,6 +403,7 @@ export interface VaultDatabase {
   brandboost_clients: BrandBoostClient[];
   invoices: Invoice[];
   agreements: Agreement[];
+  team_agreements?: TeamAgreement[];
   inbox_messages: InboxMessage[];
   team_tasks: TeamTask[];
   bike_petrol_logs: BikePetrolLog[];
@@ -389,6 +417,7 @@ export interface VaultDatabase {
   counters: {
     invoice_seq: number;
     agreement_seq: number;
+    team_agreement_seq?: number;
     property_seq: number;
   };
 }
