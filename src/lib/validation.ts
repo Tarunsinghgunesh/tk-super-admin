@@ -268,6 +268,8 @@ export const sendInvoiceEmailSchema = z.object({
   gst_amount: z.coerce.number().default(0),
   total_amount: z.coerce.number(),
   reminder_only: z.boolean().default(false),
+  advance_request: z.boolean().default(false),
+  advance_amount: numZero(50000000).optional(),
 });
 
 export const createAgreementSchema = z.object({

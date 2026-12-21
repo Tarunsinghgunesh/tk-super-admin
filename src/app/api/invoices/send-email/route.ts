@@ -58,21 +58,35 @@ export async function POST(req: Request) {
   const balanceDue = Math.max(0, d.total_amount - paidToDate);
   const latestTx = d.payments[d.payments.length - 1];
 
-  const statusPill =
-    balanceDue <= 0 && d.total_amount > 0
+  const isAdvance = Boolean(d.advance_request);
+  const advanceAmount = Math.round(
+    d.advance_amount && d.advance_amount > 0
+      ? d.advance_amount
+      : paidToDate <= 0
+        ? d.total_amount * 0.5
+        : balanceDue * 0.5
+  );
+  const remainingAfterAdvance = Math.max(0, d.total_amount - paidToDate - advanceAmount);
+
+  const statusPill = isAdvance
+    ? { label: "50% ADVANCE REQUEST", bg: "#8B1E3F" }
+    : balanceDue <= 0 && d.total_amount > 0
       ? { label: "PAID", bg: "#059669" }
       : paidToDate > 0
         ? { label: "PARTIALLY PAID", bg: "#d97706" }
         : { label: "UNPAID", bg: "#8B1E3F" };
 
-  const greetingHtml =
-    paidToDate > 0 && !d.reminder_only
+  const greetingHtml = isAdvance
+    ? `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji! Here is your <strong>50% Advance Payment Request</strong> from <strong>${escapeHtml(s.company_name)}</strong>. <em>Advance confirm hote hi hum aaj hi kaam start kar denge.</em>`
+    : paidToDate > 0 && !d.reminder_only
       ? `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji, thank you so much for your payment! We truly appreciate your trust in <strong>${escapeHtml(s.company_name)}</strong>.`
       : `Namaste <strong>${escapeHtml(d.client_name)}</strong> ji, hope you're doing well! Here is your official invoice / gentle payment reminder from <strong>${escapeHtml(s.company_name)}</strong>.`;
 
-  const subject = d.reminder_only
-    ? `Payment Reminder: ${d.invoice_number} — Balance Due ${formatINR(balanceDue)} | ${s.company_name}`
-    : `Invoice ${d.invoice_number} (${statusPill.label}) — ${d.business_name} | ${s.company_name}`;
+  const subject = isAdvance
+    ? `50% Advance Request (${formatINR(advanceAmount)}): ${d.business_name} | ${s.company_name}`
+    : d.reminder_only
+      ? `Payment Reminder: ${d.invoice_number} — Balance Due ${formatINR(balanceDue)} | ${s.company_name}`
+      : `Invoice ${d.invoice_number} (${statusPill.label}) — ${d.business_name} | ${s.company_name}`;
 
   const itemRowsHtml = d.items
     .map(
@@ -132,7 +146,12 @@ export async function POST(req: Request) {
     total_amount: d.total_amount,
   });
   const pdfViewUrl = `${origin}/api/public/invoice-view?token=${encodeURIComponent(viewToken)}`;
-  const upiLink = `upi://pay?pa=${encodeURIComponent(s.default_upi_vpa)}&pn=${encodeURIComponent(s.company_name)}&am=${balanceDue}&cu=INR&tn=${encodeURIComponent(d.invoice_number)}`;
+  const upiVpa = s.default_upi_vpa?.trim() || "tarun.8240@ptyes";
+  const upiAmount = isAdvance ? advanceAmount : balanceDue;
+  const upiLink = isAdvance
+    ? `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=TK%20Web%20Solutions&am=${advanceAmount}&cu=INR`
+    : `upi://pay?pa=${encodeURIComponent(upiVpa)}&pn=${encodeURIComponent(s.company_name)}&am=${upiAmount}&cu=INR&tn=${encodeURIComponent(d.invoice_number)}`;
+  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
 
   const attachmentHtml = renderPrintableInvoiceHtml(
     {
@@ -213,19 +232,42 @@ export async function POST(req: Request) {
         <tbody>${paymentRowsHtml}</tbody>
       </table>
 
-      <div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:14px 16px;font-size:13px;">
-        <p style="margin:0 0 6px;color:#5E4A51;">Original Service Value: <strong style="color:#1F171A;">${formatINR(d.subtotal)}</strong></p>
-        <p style="margin:0 0 6px;color:#5E4A51;">GST (${d.gst_rate === 0 ? "0% / Exempt" : `${d.gst_rate}%`}): <strong style="color:#1F171A;">${formatINR(d.gst_amount)}</strong></p>
-        <p style="margin:0 0 6px;color:#1F171A;">Total Invoice Value: <strong>${formatINR(d.total_amount)}</strong></p>
-        <p style="margin:0 0 6px;color:#047857;">Total Paid to Date: <strong>${formatINR(paidToDate)}</strong></p>
-        <p style="margin:0;color:#8B1E3F;">Remaining Balance Due: <strong>${formatINR(balanceDue)}</strong></p>
-      </div>
+      ${
+        isAdvance
+          ? `<div style="background:#FFF1F3;border:1.5px solid #8B1E3F;border-radius:14px;padding:16px;font-size:13px;margin-bottom:14px;">
+              <table width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="vertical-align:top;">
+                    <p style="margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:0.06em;color:#8B1E3F;text-transform:uppercase;">50% Advance Payment Breakdown</p>
+                    <p style="margin:0 0 6px;color:#5E4A51;">Total Project Value: <strong style="color:#1F171A;">${formatINR(d.total_amount)}</strong></p>
+                    <p style="margin:0 0 6px;color:#8B1E3F;font-size:15px;"><strong>50% Advance Payable Now: ${formatINR(advanceAmount)}</strong></p>
+                    <p style="margin:0 0 10px;color:#5E4A51;">Remaining Balance (After Completion): <strong style="color:#1F171A;">${formatINR(remainingAfterAdvance)}</strong></p>
+                    <div style="background:#FFFFFF;border:1px solid #F3C6D0;border-radius:10px;padding:10px 12px;font-size:12px;color:#1F171A;">
+                      <strong>UPI ID:</strong> <code style="color:#8B1E3F;font-weight:800;">${escapeHtml(upiVpa)}</code><br/>
+                      <strong>Number:</strong> 9079368240 &nbsp;|&nbsp; <strong>Name:</strong> Tarun Singh
+                    </div>
+                  </td>
+                  <td style="width:140px;text-align:center;vertical-align:middle;padding-left:12px;">
+                    <img src="${escapeHtml(qrImageUrl)}" alt="Scan to Pay via UPI" width="124" height="124" style="border:1px solid #F3C6D0;border-radius:10px;background:#FFFFFF;padding:4px;display:block;margin:0 auto;" />
+                    <span style="display:block;margin-top:4px;font-size:10px;font-weight:700;color:#6E142C;">Scan &amp; Pay ${formatINR(advanceAmount)}</span>
+                  </td>
+                </tr>
+              </table>
+            </div>`
+          : `<div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:14px 16px;font-size:13px;">
+              <p style="margin:0 0 6px;color:#5E4A51;">Original Service Value: <strong style="color:#1F171A;">${formatINR(d.subtotal)}</strong></p>
+              <p style="margin:0 0 6px;color:#5E4A51;">GST (${d.gst_rate === 0 ? "0% / Exempt" : `${d.gst_rate}%`}): <strong style="color:#1F171A;">${formatINR(d.gst_amount)}</strong></p>
+              <p style="margin:0 0 6px;color:#1F171A;">Total Invoice Value: <strong>${formatINR(d.total_amount)}</strong></p>
+              <p style="margin:0 0 6px;color:#047857;">Total Paid to Date: <strong>${formatINR(paidToDate)}</strong></p>
+              <p style="margin:0;color:#8B1E3F;">Remaining Balance Due: <strong>${formatINR(balanceDue)}</strong></p>
+            </div>`
+      }
 
       <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:10px;">
         <a href="${escapeHtml(pdfViewUrl)}" style="display:inline-block;background:#8B1E3F;color:#FFFFFF;padding:10px 16px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:800;">View / Download PDF Invoice</a>
         ${
-          balanceDue > 0
-            ? `<a href="${escapeHtml(upiLink)}" style="display:inline-block;background:#6E142C;color:#FDE2E7;padding:10px 16px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:800;">Pay ${formatINR(balanceDue)} via UPI (${escapeHtml(s.default_upi_vpa)})</a>`
+          upiAmount > 0
+            ? `<a href="${escapeHtml(upiLink)}" style="display:inline-block;background:#6E142C;color:#FDE2E7;padding:10px 16px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:800;">Pay ${formatINR(upiAmount)} via UPI (${escapeHtml(upiVpa)})</a>`
             : ""
         }
       </div>
@@ -282,13 +324,23 @@ export async function POST(req: Request) {
     );
   }
 
-  await recordAuditLog({
-    actor: auth.session.name,
-    action: d.reminder_only ? "PAYMENT_REMINDER_EMAIL_SENT" : "INVOICE_EMAIL_SENT",
-    target: `${sanitizeText(d.invoice_number, 60)} -> ${toEmail}`,
-    new_value: `Paid=${formatINR(paidToDate)}, Due=${formatINR(balanceDue)}, ResendID=${resendJson.id || "ok"}`,
-    ip_address: getClientIp(req.headers),
-  });
+  try {
+    await recordAuditLog({
+      actor: auth.session.name,
+      action: isAdvance
+        ? "ADVANCE_REQUEST_EMAIL_SENT"
+        : d.reminder_only
+          ? "PAYMENT_REMINDER_EMAIL_SENT"
+          : "INVOICE_EMAIL_SENT",
+      target: `${sanitizeText(d.invoice_number, 60)} -> ${toEmail}`,
+      new_value: isAdvance
+        ? `50% Advance=${formatINR(advanceAmount)}, Remaining=${formatINR(remainingAfterAdvance)}, ResendID=${resendJson.id || "ok"}`
+        : `Paid=${formatINR(paidToDate)}, Due=${formatINR(balanceDue)}, ResendID=${resendJson.id || "ok"}`,
+      ip_address: getClientIp(req.headers),
+    });
+  } catch (auditErr) {
+    console.error("[SEND_EMAIL_AUDIT_ERROR]", auditErr);
+  }
 
   return NextResponse.json({ ok: true, id: resendJson.id || null, to: toEmail, pdfUrl: pdfViewUrl });
 }

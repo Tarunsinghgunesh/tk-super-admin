@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Sparkles,
   TrendingUp,
   X,
 } from "lucide-react";
@@ -22,7 +23,7 @@ import { InvoiceDocument } from "@/components/InvoiceDocument";
 import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
-import { brandboostToInvoice } from "@/lib/messaging";
+import { brandboostToInvoice, computeAdvanceAmount, syncPaymentToCashbook } from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
 import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { BrandBoostClient } from "@/types/vault";
@@ -34,6 +35,8 @@ export default function BrandBoostPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<BrandBoostClient | null>(null);
   const [paymentTarget, setPaymentTarget] = useState<BrandBoostClient | null>(null);
+  const [paymentModalTab, setPaymentModalTab] = useState<"record" | "advance_request">("record");
+  const [paymentModalPreset, setPaymentModalPreset] = useState<"advance50" | "full">("full");
   const [invoicePreviewClient, setInvoicePreviewClient] = useState<BrandBoostClient | null>(null);
   const [noteEdits, setNoteEdits] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -184,10 +187,25 @@ export default function BrandBoostPage() {
         notify("Payment Failed", parsed.error || "Could not log payment.", "error");
         return;
       }
+      let cashbookNote = "";
+      if (payload.sync_cashbook !== false && payload.status === "SUCCESS") {
+        const planSummary =
+          paymentTarget.plans?.map((p) => p.plan_name).filter(Boolean).join(", ") ||
+          paymentTarget.business_name;
+        const cb = await syncPaymentToCashbook({
+          amount: payload.amount,
+          partyName: paymentTarget.client_name,
+          vertical: "brandboost",
+          method: payload.method,
+          date: payload.date,
+          notes: `${planSummary} | UTR: ${payload.utr_ref}`,
+        });
+        cashbookNote = cb.ok ? " + synced to Cashbook" : "";
+      }
       setPaymentTarget(null);
       notify(
         "Payment Recorded",
-        `${formatINR(payload.amount)} logged for ${paymentTarget.business_name}.`,
+        `${formatINR(payload.amount)} logged for ${paymentTarget.business_name}${cashbookNote}.`,
         "success",
         true
       );
@@ -455,12 +473,30 @@ export default function BrandBoostPage() {
                           +1 Reel
                         </button>
                         <button
-                          onClick={() => setPaymentTarget(c)}
+                          onClick={() => {
+                            setPaymentModalTab("record");
+                            setPaymentModalPreset("full");
+                            setPaymentTarget(c);
+                          }}
                           className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold"
                         >
                           <IndianRupee className="h-3 w-3" />
                           + Record Payment
                         </button>
+                        {due > 0 && (
+                          <button
+                            onClick={() => {
+                              setPaymentModalTab("advance_request");
+                              setPaymentModalPreset("advance50");
+                              setPaymentTarget(c);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white px-2.5 py-1 text-[11px] font-bold shadow-sm"
+                            title="Send 50% Advance Payment Request or record 50% advance"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            50% Advance ({formatINR(computeAdvanceAmount(clientInvoice))})
+                          </button>
+                        )}
                         <button
                           onClick={() => setInvoicePreviewClient(c)}
                           className="inline-flex items-center gap-1 rounded-lg bg-[#FFF1F3] hover:bg-[#FDE2E7] px-2.5 py-1 text-[11px] font-bold text-[#6E142C]"
@@ -494,6 +530,7 @@ export default function BrandBoostPage() {
                       onDone={refreshData}
                       notify={notify}
                       compact
+                      showAdvanceActions
                     />
                   </div>
 
@@ -525,7 +562,7 @@ export default function BrandBoostPage() {
         </div>
       )}
 
-      {paymentTarget && (
+      {paymentTarget && data && (
         <RecordPaymentModal
           title={paymentTarget.business_name}
           suggestedAmount={Math.max(
@@ -535,6 +572,16 @@ export default function BrandBoostPage() {
                 .filter((p) => p.status === "SUCCESS")
                 .reduce((s, p) => s + Number(p.amount), 0)
           )}
+          totalValue={paymentTarget.monthly_retainer}
+          paidAmount={(paymentTarget.payments || [])
+            .filter((p) => p.status === "SUCCESS")
+            .reduce((s, p) => s + Number(p.amount), 0)}
+          invoice={brandboostToInvoice(paymentTarget, data.settings)}
+          settings={data.settings}
+          notify={notify}
+          onDone={refreshData}
+          initialTab={paymentModalTab}
+          defaultPreset={paymentModalPreset}
           onClose={() => setPaymentTarget(null)}
           onSubmit={handleRecordPayment}
         />
@@ -549,6 +596,7 @@ export default function BrandBoostPage() {
                 settings={data.settings}
                 onDone={refreshData}
                 notify={notify}
+                showAdvanceActions
               />
               <div className="flex items-center gap-2">
                 <button

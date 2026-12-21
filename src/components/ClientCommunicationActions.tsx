@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useState } from "react";
-import { BellRing, Mail, MessageCircle } from "lucide-react";
+import { BellRing, Loader2, Mail, MessageCircle, Sparkles } from "lucide-react";
 import {
+  buildWhatsAppAdvanceUrl,
   buildWhatsAppInvoiceUrl,
   buildWhatsAppReminderUrl,
+  computeAdvanceAmount,
   computeInvoiceTotals,
 } from "@/lib/messaging";
+import { parseApiResponse } from "@/lib/safeFetch";
 import { AppSettings, Invoice } from "@/types/vault";
 
 export function ClientCommunicationActions({
@@ -15,6 +18,7 @@ export function ClientCommunicationActions({
   onDone,
   notify,
   compact = false,
+  showAdvanceActions = false,
 }: {
   invoice: Invoice;
   settings: AppSettings;
@@ -26,9 +30,13 @@ export function ClientCommunicationActions({
     chime?: boolean
   ) => void;
   compact?: boolean;
+  showAdvanceActions?: boolean;
 }) {
-  const [sending, setSending] = useState<"invoice" | "reminder" | "wa" | null>(null);
+  const [sending, setSending] = useState<
+    "invoice" | "reminder" | "advance_mail" | "wa" | "advance_wa" | null
+  >(null);
   const { due } = computeInvoiceTotals(invoice);
+  const advanceAmount = computeAdvanceAmount(invoice);
 
   const invoicePayload = {
     invoice_number: invoice.invoice_number,
@@ -46,12 +54,14 @@ export function ClientCommunicationActions({
     total_amount: invoice.total_amount,
   };
 
-  async function sendEmail(reminderOnly: boolean) {
+  async function sendEmail(mode: "invoice" | "reminder" | "advance") {
     if (!invoice.client_email) {
       notify("Client Email Missing", "Add the client's email address first to send mail.", "error");
       return;
     }
-    setSending(reminderOnly ? "reminder" : "invoice");
+    setSending(
+      mode === "advance" ? "advance_mail" : mode === "reminder" ? "reminder" : "invoice"
+    );
     try {
       const res = await fetch("/api/invoices/send-email", {
         method: "POST",
@@ -59,16 +69,22 @@ export function ClientCommunicationActions({
         body: JSON.stringify({
           to_email: invoice.client_email,
           ...invoicePayload,
-          reminder_only: reminderOnly,
+          reminder_only: mode === "reminder",
+          advance_request: mode === "advance",
+          advance_amount: mode === "advance" ? advanceAmount : undefined,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        notify("Email Failed", json.error || "Could not send email via Resend.", "error");
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok) {
+        notify("Email Failed", parsed.error || "Could not send email via Resend.", "error");
         return;
       }
       notify(
-        reminderOnly ? "Reminder Email Sent" : "Invoice Email Sent",
+        mode === "advance"
+          ? "50% Advance Email Sent"
+          : mode === "reminder"
+            ? "Reminder Email Sent"
+            : "Invoice Email Sent",
         `Delivered to ${invoice.client_email}`,
         "success",
         true
@@ -81,18 +97,18 @@ export function ClientCommunicationActions({
     }
   }
 
-  async function openWhatsApp(reminderOnly: boolean) {
+  async function openWhatsApp(mode: "invoice" | "reminder" | "advance") {
     if (!invoice.client_phone) {
       notify("Phone Missing", "Add client's phone / WhatsApp number first.", "error");
       return;
     }
-    setSending("wa");
+    setSending(mode === "advance" ? "advance_wa" : "wa");
     let pdfUrl: string | null = null;
     try {
       const res = await fetch("/api/invoices/share-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...invoicePayload, reminder_only: reminderOnly }),
+        body: JSON.stringify({ ...invoicePayload, reminder_only: mode === "reminder" }),
       });
       if (res.ok) {
         const json = await res.json();
@@ -104,9 +120,12 @@ export function ClientCommunicationActions({
       setSending(null);
     }
 
-    const url = reminderOnly
-      ? buildWhatsAppReminderUrl(invoice, settings, pdfUrl)
-      : buildWhatsAppInvoiceUrl(invoice, settings, pdfUrl);
+    const url =
+      mode === "advance"
+        ? buildWhatsAppAdvanceUrl(invoice, settings, advanceAmount, pdfUrl)
+        : mode === "reminder"
+          ? buildWhatsAppReminderUrl(invoice, settings, pdfUrl)
+          : buildWhatsAppInvoiceUrl(invoice, settings, pdfUrl);
     if (url) {
       window.open(url, "_blank", "noopener,noreferrer");
     }
@@ -121,22 +140,30 @@ export function ClientCommunicationActions({
       <button
         type="button"
         disabled={sending !== null}
-        onClick={() => sendEmail(false)}
+        onClick={() => sendEmail("invoice")}
         className={`${btnCls} bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white disabled:opacity-50`}
         title="Send Branded Invoice Email via Resend"
       >
-        <Mail className="h-3 w-3" />
+        {sending === "invoice" ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <Mail className="h-3 w-3" />
+        )}
         <span>{sending === "invoice" ? "Sending..." : "Send Mail"}</span>
       </button>
 
       <button
         type="button"
         disabled={sending !== null}
-        onClick={() => openWhatsApp(false)}
+        onClick={() => openWhatsApp("invoice")}
         className={`${btnCls} bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50`}
         title="Send Invoice Summary on WhatsApp"
       >
-        <MessageCircle className="h-3 w-3" />
+        {sending === "wa" ? (
+          <Loader2 className="h-3 w-3 animate-spin" />
+        ) : (
+          <MessageCircle className="h-3 w-3" />
+        )}
         <span>WhatsApp</span>
       </button>
 
@@ -145,24 +172,62 @@ export function ClientCommunicationActions({
           <button
             type="button"
             disabled={sending !== null}
-            onClick={() => sendEmail(true)}
+            onClick={() => sendEmail("reminder")}
             className={`${btnCls} bg-[#FFF1F3] border border-[#F3C6D0] hover:bg-[#FDE2E7] text-[#8B1E3F] disabled:opacity-50`}
             title="Send Pending Payment Reminder Email"
           >
-            <BellRing className="h-3 w-3" />
+            {sending === "reminder" ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <BellRing className="h-3 w-3" />
+            )}
             <span>{sending === "reminder" ? "Sending..." : "Remind Mail"}</span>
           </button>
 
           <button
             type="button"
             disabled={sending !== null}
-            onClick={() => openWhatsApp(true)}
+            onClick={() => openWhatsApp("reminder")}
             className={`${btnCls} bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-800 disabled:opacity-50`}
             title="Send Pending Balance Reminder on WhatsApp"
           >
             <BellRing className="h-3 w-3" />
             <span>Remind WA</span>
           </button>
+
+          {showAdvanceActions && advanceAmount > 0 && (
+            <>
+              <button
+                type="button"
+                disabled={sending !== null}
+                onClick={() => sendEmail("advance")}
+                className={`${btnCls} bg-[#6E142C] hover:bg-[#8B1E3F] text-white disabled:opacity-50`}
+                title="Send 50% Advance Payment Request Email via Resend"
+              >
+                {sending === "advance_mail" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                <span>{sending === "advance_mail" ? "Sending..." : "Advance Mail"}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={sending !== null}
+                onClick={() => openWhatsApp("advance")}
+                className={`${btnCls} bg-[#FFF1F3] border border-[#8B1E3F]/40 hover:bg-[#FDE2E7] text-[#6E142C] disabled:opacity-50`}
+                title="Send 50% Advance Request on WhatsApp"
+              >
+                {sending === "advance_wa" ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <MessageCircle className="h-3 w-3 text-[#8B1E3F]" />
+                )}
+                <span>Advance WA</span>
+              </button>
+            </>
+          )}
         </>
       )}
     </div>

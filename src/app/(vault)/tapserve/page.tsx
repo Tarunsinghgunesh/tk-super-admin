@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Copy,
   FileSpreadsheet,
+  IndianRupee,
   Loader2,
   Percent,
   Plus,
@@ -32,11 +33,16 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ClientCommunicationActions } from "@/components/ClientCommunicationActions";
 import { ComboPlanRows, EditablePlanRow } from "@/components/ComboPlanRows";
+import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
 import { TapServeQrModal } from "@/components/TapServeQrModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
-import { tapservePropertyToInvoice } from "@/lib/messaging";
+import {
+  computeAdvanceAmount,
+  syncPaymentToCashbook,
+  tapservePropertyToInvoice,
+} from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
 import { Property } from "@/types/vault";
 
@@ -53,6 +59,9 @@ export default function TapServePage() {
   const [orderSaving, setOrderSaving] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [qrModalProperty, setQrModalProperty] = useState<Property | null>(null);
+  const [paymentTarget, setPaymentTarget] = useState<Property | null>(null);
+  const [paymentModalTab, setPaymentModalTab] = useState<"record" | "advance_request">("record");
+  const [paymentModalPreset, setPaymentModalPreset] = useState<"advance50" | "full">("full");
   const [suspendTarget, setSuspendTarget] = useState<Property | null>(null);
   const [suspendReason, setSuspendReason] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -370,6 +379,63 @@ export default function TapServePage() {
     }
   }
 
+  async function handleRecordPropertyPayment(payload: PaymentInputPayload) {
+    if (!paymentTarget) return;
+    const propUnpaid = (data?.tapserve_ledger || [])
+      .filter((l) => l.property_id === paymentTarget.id && l.status === "unpaid")
+      .reduce((s, l) => s + Number(l.commission_amount), 0);
+
+    try {
+      let settledLedger = false;
+      if (propUnpaid > 0 && payload.amount >= propUnpaid && payload.status === "SUCCESS") {
+        const res = await fetch("/api/tapserve/ledger", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "settle_property", property_id: paymentTarget.id }),
+        });
+        const parsed = await parseApiResponse(res);
+        if (!parsed.ok) {
+          notify("Settlement Failed", parsed.error || "Could not settle property ledger.", "error");
+          return;
+        }
+        settledLedger = true;
+      }
+
+      let cashbookNote = "";
+      if (payload.sync_cashbook !== false && payload.status === "SUCCESS") {
+        const planSummary =
+          paymentTarget.plans?.map((p) => p.plan_name).filter(Boolean).join(", ") ||
+          "TapServe Platform / Settlement";
+        const cb = await syncPaymentToCashbook({
+          amount: payload.amount,
+          partyName: paymentTarget.name,
+          vertical: "tapserve",
+          method: payload.method,
+          date: payload.date,
+          notes: `${planSummary} | UTR: ${payload.utr_ref}`,
+        });
+        cashbookNote = cb.ok
+          ? " + synced to Cashbook"
+          : ` (Cashbook sync note: ${cb.error || "failed"})`;
+      }
+
+      setPaymentTarget(null);
+      notify(
+        settledLedger ? "Payment Recorded & Ledger Settled" : "TapServe Payment Recorded",
+        `${formatINR(payload.amount)} logged for ${paymentTarget.name}${cashbookNote}.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } catch (err) {
+      notify(
+        "Payment Failed",
+        err instanceof Error ? err.message : "Network error recording payment.",
+        "error"
+      );
+    }
+  }
+
   async function handleTestQrScan() {
     if (!data) return;
     const targetPropId = scanPropFilter !== "all" ? scanPropFilter : data.properties[0]?.id;
@@ -657,6 +723,8 @@ export default function TapServePage() {
               const propScanCount = (data.qr_scans || []).filter(
                 (s) => s.property_id === prop.id
               ).length;
+              const propInvoice = tapservePropertyToInvoice(prop, propUnpaid, data.settings);
+              const propAdvance = computeAdvanceAmount(propInvoice);
 
               return (
                 <div
@@ -825,17 +893,43 @@ export default function TapServePage() {
                           Settle {formatINR(propUnpaid)}
                         </button>
                       )}
+                      <button
+                        onClick={() => {
+                          setPaymentModalTab("record");
+                          setPaymentModalPreset("full");
+                          setPaymentTarget(prop);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-bold"
+                      >
+                        <IndianRupee className="h-3 w-3" />
+                        + Record Payment
+                      </button>
+                      {propAdvance > 0 && (
+                        <button
+                          onClick={() => {
+                            setPaymentModalTab("advance_request");
+                            setPaymentModalPreset("advance50");
+                            setPaymentTarget(prop);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white px-2.5 py-1 text-[11px] font-bold shadow-sm"
+                          title="Send 50% Advance Payment Request or record 50% advance"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          50% Advance ({formatINR(propAdvance)})
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   {/* 1-Tap Settlement Mail & WhatsApp */}
                   <div className="pt-2 border-t border-[#FFF1F3]">
                     <ClientCommunicationActions
-                      invoice={tapservePropertyToInvoice(prop, propUnpaid, data.settings)}
+                      invoice={propInvoice}
                       settings={data.settings}
                       onDone={refreshData}
                       notify={notify}
                       compact
+                      showAdvanceActions
                     />
                   </div>
                 </div>
@@ -1160,6 +1254,29 @@ export default function TapServePage() {
           notify={notify}
         />
       )}
+
+      {paymentTarget && data && (() => {
+        const unpaid = data.tapserve_ledger
+          .filter((l) => l.property_id === paymentTarget.id && l.status === "unpaid")
+          .reduce((s, l) => s + Number(l.commission_amount), 0);
+        const inv = tapservePropertyToInvoice(paymentTarget, unpaid, data.settings);
+        return (
+          <RecordPaymentModal
+            title={paymentTarget.name}
+            suggestedAmount={inv.total_amount}
+            totalValue={inv.total_amount}
+            paidAmount={0}
+            invoice={inv}
+            settings={data.settings}
+            notify={notify}
+            onDone={refreshData}
+            initialTab={paymentModalTab}
+            defaultPreset={paymentModalPreset}
+            onClose={() => setPaymentTarget(null)}
+            onSubmit={handleRecordPropertyPayment}
+          />
+        );
+      })()}
 
       {/* Onboard Property Modal */}
       {onboardOpen && (

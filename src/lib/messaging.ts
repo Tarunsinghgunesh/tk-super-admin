@@ -32,6 +32,62 @@ export function computeInvoiceTotals(inv: Invoice) {
   return { paid, due, latestUtr };
 }
 
+export function computeAdvanceAmount(inv: Invoice): number {
+  const { paid, due } = computeInvoiceTotals(inv);
+  if (paid <= 0) {
+    return Math.max(0, Math.round(inv.total_amount * 0.5));
+  }
+  return Math.max(0, Math.round(due * 0.5));
+}
+
+export function mapPaymentMethodToCashbookMode(method: string): "upi" | "cash" | "bank" {
+  const lower = (method || "").toLowerCase();
+  if (lower.includes("cash")) return "cash";
+  if (lower.includes("bank") || lower.includes("neft") || lower.includes("rtgs") || lower.includes("imps")) {
+    return "bank";
+  }
+  return "upi";
+}
+
+export async function syncPaymentToCashbook(params: {
+  amount: number;
+  partyName: string;
+  vertical: "webcraft" | "brandboost" | "tapserve" | "general";
+  method: string;
+  date: string;
+  notes: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch("/api/cashbook", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entry_type: "income",
+        amount: params.amount,
+        party_name: params.partyName,
+        category: "Client Payment",
+        vertical: params.vertical,
+        payment_mode: mapPaymentMethodToCashbookMode(params.method),
+        entry_date: params.date,
+        notes: params.notes,
+      }),
+    });
+    const raw = await res.text();
+    let json: { error?: string } = {};
+    try {
+      json = raw ? (JSON.parse(raw) as { error?: string }) : {};
+    } catch {
+      json = {};
+    }
+    if (!res.ok) {
+      return { ok: false, error: json.error || `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Network error" };
+  }
+}
+
 export function buildWhatsAppInvoiceUrl(
   inv: Invoice,
   settings: AppSettings,
@@ -99,6 +155,48 @@ export function buildWhatsAppReminderUrl(
     `Aap UPI ID *${settings.default_upi_vpa}* par payment complete karke UTR share kar sakte hain.`,
     pdfUrl ? `\n*View / Print PDF Invoice:*\n${pdfUrl}` : "",
     `Thank you! — ${settings.founder_name} | ${settings.company_website}`,
+  ].filter((l) => l !== "");
+
+  return `https://wa.me/${waNum}?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+export function buildWhatsAppAdvanceUrl(
+  inv: Invoice,
+  settings: AppSettings,
+  advanceAmountOverride?: number,
+  pdfUrl?: string | null
+): string | null {
+  const waNum = normalizeIndianWhatsAppPhone(inv.client_phone);
+  if (!waNum) return null;
+
+  const { paid } = computeInvoiceTotals(inv);
+  const advAmount =
+    advanceAmountOverride && advanceAmountOverride > 0
+      ? Math.round(advanceAmountOverride)
+      : computeAdvanceAmount(inv);
+  const remainingBalance = Math.max(0, Math.round(inv.total_amount - paid - advAmount));
+  const upiId = settings.default_upi_vpa?.trim() || "tarun.8240@ptyes";
+  const projectLabel =
+    inv.items.map((item) => item.service || item.description).filter(Boolean).join(", ") ||
+    inv.business_name;
+
+  const lines = [
+    `Namaste ${inv.client_name} ji, *${settings.company_name}* mein aapka swagat hai!`,
+    ``,
+    `*Project / Business:* ${inv.business_name} (${projectLabel})`,
+    `*Total Project Cost:* ${formatINR(inv.total_amount)}`,
+    `*50% Advance Amount:* ${formatINR(advAmount)}`,
+    `*Remaining Balance (After Work):* ${formatINR(remainingBalance)}`,
+    ``,
+    `*Payment Details (UPI):*`,
+    `UPI ID: *${upiId}*`,
+    `Number: *9079368240*`,
+    `Name: *Tarun Singh*`,
+    ``,
+    `Advance confirm hote hi hum aaj hi kaam start kar denge.`,
+    pdfUrl ? `\n*View Project Invoice / Estimate PDF:*\n${pdfUrl}` : "",
+    ``,
+    `— *Tarun Singh* | ${settings.company_name} (${settings.company_website})`,
   ].filter((l) => l !== "");
 
   return `https://wa.me/${waNum}?text=${encodeURIComponent(lines.join("\n"))}`;
@@ -220,6 +318,40 @@ export function tapservePropertyToInvoice(
   unpaidAmount: number,
   settings: AppSettings
 ): Invoice {
+  const hasPlans = Array.isArray(prop.plans) && prop.plans.length > 0;
+  const planTotal = hasPlans
+    ? prop.plans!.reduce((s, p) => s + Number(p.amount || 0), 0)
+    : 0;
+  const totalAmount = unpaidAmount > 0 ? unpaidAmount : planTotal;
+  const items =
+    unpaidAmount > 0
+      ? [
+          {
+            service: "TapServe Platform Commission Settlement",
+            description: `Pending weekly commission @ ${prop.commission_rate}% for ${prop.name}`,
+            qty: 1,
+            rate: unpaidAmount,
+            amount: unpaidAmount,
+          },
+        ]
+      : hasPlans
+        ? prop.plans!.map((p) => ({
+            service: p.plan_name,
+            description: p.description || p.plan_name,
+            qty: p.qty,
+            rate: p.unit_price,
+            amount: p.amount,
+          }))
+        : [
+            {
+              service: "TapServe Platform Onboarding",
+              description: `${prop.name} (${prop.property_code})`,
+              qty: 1,
+              rate: 0,
+              amount: 0,
+            },
+          ];
+
   return {
     id: prop.id,
     invoice_number: `${settings.invoice_prefix}${prop.property_code}`,
@@ -231,24 +363,16 @@ export function tapservePropertyToInvoice(
     client_address: prop.city,
     lead_id: prop.property_code,
     invoice_date: new Date().toISOString().slice(0, 10),
-    items: [
-      {
-        service: "TapServe Platform Commission Settlement",
-        description: `Pending weekly commission @ ${prop.commission_rate}% for ${prop.name}`,
-        qty: 1,
-        rate: unpaidAmount,
-        amount: unpaidAmount,
-      },
-    ],
+    items,
     payments: [],
-    subtotal: unpaidAmount,
+    subtotal: totalAmount,
     discount_amount: 0,
     gst_rate: 0,
     gst_amount: 0,
-    total_amount: unpaidAmount,
-    payment_status: unpaidAmount > 0 ? "unpaid" : "paid",
+    total_amount: totalAmount,
+    payment_status: totalAmount > 0 ? "unpaid" : "paid",
     due_date: new Date().toISOString().slice(0, 10),
-    notes: `TapServe Weekly Settlement • UPI: ${settings.default_upi_vpa}`,
+    notes: `TapServe Platform & Settlement • UPI: ${settings.default_upi_vpa}`,
     created_at: prop.created_at,
   };
 }

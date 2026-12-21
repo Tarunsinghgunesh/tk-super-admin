@@ -18,7 +18,7 @@ import { InvoiceDocument } from "@/components/InvoiceDocument";
 import { PaymentInputPayload, RecordPaymentModal } from "@/components/RecordPaymentModal";
 import { useVault } from "@/components/VaultProvider";
 import { exportBrandedPdfReport, exportExcelWorkbook } from "@/lib/exportUtils";
-import { computeInvoiceTotals } from "@/lib/messaging";
+import { computeInvoiceTotals, syncPaymentToCashbook } from "@/lib/messaging";
 import { parseApiResponse } from "@/lib/safeFetch";
 import { SERVICE_CATALOG } from "@/lib/serviceCatalog";
 import { Agreement, Invoice, VerticalType } from "@/types/vault";
@@ -211,11 +211,23 @@ function BillingStudioInner() {
         notify("Payment Failed", parsed.error || "Could not record transaction.", "error");
         return;
       }
+      let cashbookNote = "";
+      if (payload.sync_cashbook !== false && payload.status === "SUCCESS") {
+        const cb = await syncPaymentToCashbook({
+          amount: payload.amount,
+          partyName: selectedInvoice.client_name,
+          vertical: selectedInvoice.vertical,
+          method: payload.method,
+          date: payload.date,
+          notes: `${selectedInvoice.invoice_number} (${selectedInvoice.business_name}) | UTR: ${payload.utr_ref}`,
+        });
+        cashbookNote = cb.ok ? " + synced to Cashbook" : "";
+      }
       setPaymentModalOpen(false);
       if (parsed.data.invoice) setSelectedInvoice(parsed.data.invoice);
       notify(
         "Payment Recorded",
-        `${formatINR(payload.amount)} logged (UTR: ${payload.utr_ref}).`,
+        `${formatINR(payload.amount)} logged (UTR: ${payload.utr_ref})${cashbookNote}.`,
         "success",
         true
       );
