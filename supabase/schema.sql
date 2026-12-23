@@ -79,6 +79,13 @@ CREATE TABLE IF NOT EXISTS public.tapserve_ledger (
   property_id UUID NOT NULL REFERENCES public.properties(id) ON DELETE CASCADE,
   order_ref TEXT NOT NULL,
   base_total NUMERIC(12, 2) NOT NULL CHECK (base_total >= 0),
+  display_mrp_total NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  discount_given NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  base_price_total NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  platform_fee_applied NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  guest_phone TEXT,
+  loyalty_point_awarded INTEGER NOT NULL DEFAULT 0,
+  loyalty_reward_claimed BOOLEAN NOT NULL DEFAULT FALSE,
   commission_rate_applied NUMERIC(5, 2) NOT NULL CHECK (commission_rate_applied >= 0),
   commission_amount NUMERIC(12, 2) NOT NULL CHECK (commission_amount >= 0),
   payment_mode TEXT NOT NULL CHECK (payment_mode IN ('upi', 'cash')),
@@ -525,3 +532,22 @@ CREATE TABLE IF NOT EXISTS public.team_agreements (
 CREATE INDEX IF NOT EXISTS idx_team_agreements_member ON public.team_agreements (member_id, status);
 ALTER TABLE public.team_agreements ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.team_agreements FROM anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 19. TapServe Smart Markup, Min-Bill Fee Rule & 5-Point Loyalty Engine
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.app_settings ADD COLUMN IF NOT EXISTS platform_fee_rate NUMERIC(5, 2) NOT NULL DEFAULT 3.00;
+ALTER TABLE public.app_settings ADD COLUMN IF NOT EXISTS min_order_bill_for_fee NUMERIC(10, 2) NOT NULL DEFAULT 500.00;
+ALTER TABLE public.app_settings ADD COLUMN IF NOT EXISTS default_markup_pct NUMERIC(5, 2) NOT NULL DEFAULT 10.00;
+ALTER TABLE public.app_settings ADD COLUMN IF NOT EXISTS loyalty_target_points INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE public.app_settings ADD COLUMN IF NOT EXISTS loyalty_reward_offer TEXT NOT NULL DEFAULT '10% OFF next bill';
+
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS display_mrp_total NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS discount_given NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS base_price_total NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS platform_fee_applied NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS guest_phone TEXT;
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS loyalty_point_awarded INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS loyalty_reward_claimed BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_tapserve_ledger_guest_phone ON public.tapserve_ledger (property_id, guest_phone);

@@ -61,6 +61,16 @@ export async function PATCH(req: Request) {
     patch.alert_tone = d.alert_tone;
   if (d.push_notifications_enabled !== undefined)
     patch.push_notifications_enabled = d.push_notifications_enabled;
+  if (d.platform_fee_rate !== undefined)
+    patch.platform_fee_rate = Number(d.platform_fee_rate.toFixed(2));
+  if (d.min_order_bill_for_fee !== undefined)
+    patch.min_order_bill_for_fee = Number(d.min_order_bill_for_fee.toFixed(2));
+  if (d.default_markup_pct !== undefined)
+    patch.default_markup_pct = Number(d.default_markup_pct.toFixed(2));
+  if (d.loyalty_target_points !== undefined)
+    patch.loyalty_target_points = d.loyalty_target_points;
+  if (d.loyalty_reward_offer !== undefined)
+    patch.loyalty_reward_offer = sanitizeText(d.loyalty_reward_offer, 160);
 
   try {
     const result = await mutateLocalOrSupabase(
@@ -106,6 +116,11 @@ export async function PATCH(req: Request) {
       "alert_chime_enabled",
       "alert_tone",
       "push_notifications_enabled",
+      "platform_fee_rate",
+      "min_order_bill_for_fee",
+      "default_markup_pct",
+      "loyalty_target_points",
+      "loyalty_reward_offer",
     ];
 
     const changedFields = trackedKeys.filter(

@@ -80,6 +80,11 @@ export interface AppSettings {
   alert_chime_enabled: boolean;
   alert_tone: AlertTone;
   push_notifications_enabled: boolean;
+  platform_fee_rate?: number;
+  min_order_bill_for_fee?: number;
+  default_markup_pct?: number;
+  loyalty_target_points?: number;
+  loyalty_reward_offer?: string;
   team_access_controls?: Record<string, TeamMemberAccessControl>;
   updated_at: string;
 }
@@ -109,6 +114,13 @@ export interface TapServeLedgerEntry {
   property_id: string;
   order_ref: string;
   base_total: number;
+  display_mrp_total?: number;
+  discount_given?: number;
+  base_price_total?: number;
+  platform_fee_applied?: number;
+  guest_phone?: string | null;
+  loyalty_point_awarded?: number;
+  loyalty_reward_claimed?: boolean;
   commission_rate_applied: number;
   commission_amount: number;
   payment_mode: PaymentMode;

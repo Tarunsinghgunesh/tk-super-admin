@@ -4,7 +4,7 @@ import { requireVaultRoles } from "@/lib/auth";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
-import { sanitizeText } from "@/lib/sanitize";
+import { sanitizeOptionalText, sanitizeText } from "@/lib/sanitize";
 import { ledgerActionSchema } from "@/lib/validation";
 import { TapServeLedgerEntry } from "@/types/vault";
 
@@ -13,6 +13,12 @@ function formatZodIssues(err: { flatten: () => { fieldErrors: Record<string, str
   const messages = Object.entries(flat)
     .flatMap(([field, msgs]) => (msgs && msgs.length ? [`${field}: ${msgs[0]}`] : []));
   return messages.length > 0 ? messages.join(" | ") : "Validation failed.";
+}
+
+function normalizePhoneKey(phone?: string | null): string {
+  const digits = (phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
 export async function POST(req: Request) {
@@ -43,6 +49,10 @@ export async function POST(req: Request) {
 
     if (input.action === "create_order") {
       const cleanRef = sanitizeText(input.order_ref, 80);
+      const snapshot = await loadVaultSnapshot();
+      const minBill = Number(snapshot.settings.min_order_bill_for_fee ?? 500);
+      const cleanGuestPhone = sanitizeOptionalText(input.guest_phone, 30);
+
       const created = await mutateLocalOrSupabase(
         async (sb) => {
           const { data: prop } = await sb
@@ -52,15 +62,39 @@ export async function POST(req: Request) {
             .single();
           if (!prop) return null;
 
-          const rate = Number(prop.commission_rate);
-          const commission = Number(((input.base_total * rate) / 100).toFixed(2));
+          const rate = Number(prop.commission_rate ?? snapshot.settings.platform_fee_rate ?? 3);
+          const basePrice = Number(input.base_total);
+          const feeApplied =
+            basePrice < minBill ? 0 : Math.round(basePrice * (rate / 100));
+          const displayMrp =
+            input.display_mrp_total && input.display_mrp_total >= basePrice
+              ? Number(input.display_mrp_total)
+              : basePrice;
+          const discountGiven =
+            input.discount_given !== undefined
+              ? Number(input.discount_given)
+              : Math.max(0, Number((displayMrp - basePrice).toFixed(2)));
+          const loyaltyPoint =
+            input.loyalty_point_awarded !== undefined
+              ? input.loyalty_point_awarded
+              : cleanGuestPhone
+                ? 1
+                : 0;
+
           const row: TapServeLedgerEntry = {
             id: crypto.randomUUID(),
             property_id: prop.id,
             order_ref: cleanRef,
-            base_total: input.base_total,
-            commission_rate_applied: rate,
-            commission_amount: commission,
+            base_total: basePrice,
+            display_mrp_total: displayMrp,
+            discount_given: discountGiven,
+            base_price_total: basePrice,
+            platform_fee_applied: feeApplied,
+            guest_phone: cleanGuestPhone,
+            loyalty_point_awarded: loyaltyPoint,
+            loyalty_reward_claimed: false,
+            commission_rate_applied: basePrice < minBill ? 0 : rate,
+            commission_amount: feeApplied,
             payment_mode: input.payment_mode,
             status: "unpaid",
             created_at: new Date().toISOString(),
@@ -72,15 +106,39 @@ export async function POST(req: Request) {
         (db) => {
           const prop = db.properties.find((p) => p.id === input.property_id);
           if (!prop) return null;
-          const rate = Number(prop.commission_rate);
-          const commission = Number(((input.base_total * rate) / 100).toFixed(2));
+          const rate = Number(prop.commission_rate ?? db.settings.platform_fee_rate ?? 3);
+          const basePrice = Number(input.base_total);
+          const feeApplied =
+            basePrice < minBill ? 0 : Math.round(basePrice * (rate / 100));
+          const displayMrp =
+            input.display_mrp_total && input.display_mrp_total >= basePrice
+              ? Number(input.display_mrp_total)
+              : basePrice;
+          const discountGiven =
+            input.discount_given !== undefined
+              ? Number(input.discount_given)
+              : Math.max(0, Number((displayMrp - basePrice).toFixed(2)));
+          const loyaltyPoint =
+            input.loyalty_point_awarded !== undefined
+              ? input.loyalty_point_awarded
+              : cleanGuestPhone
+                ? 1
+                : 0;
+
           const row: TapServeLedgerEntry = {
             id: crypto.randomUUID(),
             property_id: prop.id,
             order_ref: cleanRef,
-            base_total: input.base_total,
-            commission_rate_applied: rate,
-            commission_amount: commission,
+            base_total: basePrice,
+            display_mrp_total: displayMrp,
+            discount_given: discountGiven,
+            base_price_total: basePrice,
+            platform_fee_applied: feeApplied,
+            guest_phone: cleanGuestPhone,
+            loyalty_point_awarded: loyaltyPoint,
+            loyalty_reward_claimed: false,
+            commission_rate_applied: basePrice < minBill ? 0 : rate,
+            commission_amount: feeApplied,
             payment_mode: input.payment_mode,
             status: "unpaid",
             created_at: new Date().toISOString(),
@@ -107,7 +165,6 @@ export async function POST(req: Request) {
       }
 
       try {
-        const snapshot = await loadVaultSnapshot();
         await dispatchWebPushNotifications(snapshot.push_subscriptions, {
           title: `TapServe Order: ${created.propertyName}`,
           body: `${created.entry.order_ref} • Commission ₹${created.entry.commission_amount} (${created.entry.payment_mode.toUpperCase()})`,
@@ -118,6 +175,93 @@ export async function POST(req: Request) {
       }
 
       return NextResponse.json({ ok: true, entry: created.entry }, { status: 201 });
+    }
+
+    if (input.action === "claim_loyalty") {
+      const targetPhoneKey = normalizePhoneKey(input.guest_phone);
+      if (!targetPhoneKey) {
+        return NextResponse.json({ error: "Invalid guest phone number." }, { status: 400 });
+      }
+
+      const snapshot = await loadVaultSnapshot();
+      const targetPoints = Math.max(1, Number(snapshot.settings.loyalty_target_points ?? 5));
+
+      const claimed = await mutateLocalOrSupabase(
+        async (sb) => {
+          const { data: rows, error } = await sb
+            .from("tapserve_ledger")
+            .select("*")
+            .eq("property_id", input.property_id)
+            .order("created_at", { ascending: false });
+          if (error || !rows) throw new Error(error?.message || "Failed to load ledger");
+
+          const guestRows = (rows as TapServeLedgerEntry[]).filter(
+            (r) => normalizePhoneKey(r.guest_phone) === targetPhoneKey
+          );
+          const totalPts = guestRows.reduce(
+            (s, r) => s + Number(r.loyalty_point_awarded ?? 0),
+            0
+          );
+          const claimedCount = guestRows.filter((r) => Boolean(r.loyalty_reward_claimed)).length;
+          const unlockedTotal = Math.floor(totalPts / targetPoints);
+          if (unlockedTotal <= claimedCount) {
+            return { error: "Guest has not reached enough points for an unclaimed reward yet." };
+          }
+
+          const rowToMark = guestRows.find((r) => !r.loyalty_reward_claimed);
+          if (!rowToMark) {
+            return { error: "No unclaimed order row found for this guest." };
+          }
+          const { data: updated, error: updErr } = await sb
+            .from("tapserve_ledger")
+            .update({ loyalty_reward_claimed: true })
+            .eq("id", rowToMark.id)
+            .select()
+            .single();
+          if (updErr || !updated) throw new Error(updErr?.message || "Failed to claim reward");
+          return { entry: updated as TapServeLedgerEntry, claimedCount: claimedCount + 1 };
+        },
+        (db) => {
+          const guestRows = db.tapserve_ledger.filter(
+            (r) =>
+              r.property_id === input.property_id &&
+              normalizePhoneKey(r.guest_phone) === targetPhoneKey
+          );
+          const totalPts = guestRows.reduce(
+            (s, r) => s + Number(r.loyalty_point_awarded ?? 0),
+            0
+          );
+          const claimedCount = guestRows.filter((r) => Boolean(r.loyalty_reward_claimed)).length;
+          const unlockedTotal = Math.floor(totalPts / targetPoints);
+          if (unlockedTotal <= claimedCount) {
+            return { error: "Guest has not reached enough points for an unclaimed reward yet." };
+          }
+          const rowToMark = guestRows.find((r) => !r.loyalty_reward_claimed);
+          if (!rowToMark) {
+            return { error: "No unclaimed order row found for this guest." };
+          }
+          rowToMark.loyalty_reward_claimed = true;
+          return { entry: rowToMark, claimedCount: claimedCount + 1 };
+        }
+      );
+
+      if ("error" in claimed) {
+        return NextResponse.json({ error: claimed.error }, { status: 400 });
+      }
+
+      try {
+        await recordAuditLog({
+          actor: auth.session.name,
+          action: "TAPSERVE_LOYALTY_CLAIMED",
+          target: `${input.guest_phone} (${input.property_id})`,
+          new_value: `${snapshot.settings.loyalty_reward_offer || "Reward"} claimed (Total claimed: ${claimed.claimedCount})`,
+          ip_address: ip,
+        });
+      } catch (auditErr) {
+        console.error("[LOYALTY_CLAIM_AUDIT_ERROR]", auditErr);
+      }
+
+      return NextResponse.json({ ok: true, entry: claimed.entry, claimed_count: claimed.claimedCount });
     }
 
     if (input.action === "settle") {

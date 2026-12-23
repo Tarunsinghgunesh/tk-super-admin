@@ -86,6 +86,10 @@ export const ledgerActionSchema = z.discriminatedUnion("action", [
     property_id: z.string().min(1),
     order_ref: z.string().min(2).max(80),
     base_total: z.coerce.number().positive().max(10000000),
+    display_mrp_total: numZero(10000000).optional(),
+    discount_given: numZero(10000000).optional(),
+    guest_phone: z.string().max(30).optional().nullable(),
+    loyalty_point_awarded: z.coerce.number().int().min(0).max(10).optional(),
     payment_mode: z.enum(["upi", "cash"]),
   }),
   z.object({
@@ -96,7 +100,31 @@ export const ledgerActionSchema = z.discriminatedUnion("action", [
     action: z.literal("settle_property"),
     property_id: z.string().min(1),
   }),
+  z.object({
+    action: z.literal("claim_loyalty"),
+    property_id: z.string().min(1),
+    guest_phone: z.string().trim().min(6, "Valid guest phone is required").max(30),
+  }),
 ]);
+
+export const publicTapServeOrderSchema = z
+  .object({
+    propertyId: z.string().min(2).max(60),
+    syncCode: z.string().min(4).max(60),
+    order_ref: z.string().trim().min(2, "Order reference is required").max(80),
+    display_mrp_total: numZero(10000000).optional(),
+    discount_given: numZero(10000000).optional(),
+    base_price_total: numZero(10000000).optional(),
+    base_total: numZero(10000000).optional(),
+    payment_mode: z.enum(["upi", "cash"]).default("upi"),
+    guest_phone: z.string().max(30).optional().nullable(),
+    loyalty_point_awarded: z.coerce.number().int().min(0).max(5).optional(),
+    reward_claimed: z.boolean().default(false),
+  })
+  .refine(
+    (data) => (data.base_price_total ?? data.base_total ?? 0) > 0,
+    { message: "base_price_total must be greater than 0", path: ["base_price_total"] }
+  );
 
 export const publicQrScanSchema = z.object({
   propertyId: z.string().min(2).max(60),
@@ -456,6 +484,14 @@ export const updateSettingsSchema = z.object({
   alert_chime_enabled: z.boolean().optional(),
   alert_tone: z.enum(["soft-chime", "crisp-bell", "alert-ping"]).optional(),
   push_notifications_enabled: z.boolean().optional(),
+  platform_fee_rate: numZero(50).optional(),
+  min_order_bill_for_fee: numZero(100000).optional(),
+  default_markup_pct: numZero(100).optional(),
+  loyalty_target_points: z.preprocess(
+    (val) => (val === undefined || val === "" ? undefined : toNumeric(5)(val)),
+    z.number().int().min(1).max(100).optional()
+  ),
+  loyalty_reward_offer: z.string().min(2).max(160).optional(),
 });
 
 export const pushSubscribeSchema = z.object({

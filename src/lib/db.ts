@@ -62,6 +62,22 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
   const mergedSettings: AppSettings = {
     ...seed.settings,
     ...(rawDb.settings || {}),
+    platform_fee_rate: Number(
+      rawDb.settings?.platform_fee_rate ?? seed.settings.platform_fee_rate ?? 3.0
+    ),
+    min_order_bill_for_fee: Number(
+      rawDb.settings?.min_order_bill_for_fee ?? seed.settings.min_order_bill_for_fee ?? 500
+    ),
+    default_markup_pct: Number(
+      rawDb.settings?.default_markup_pct ?? seed.settings.default_markup_pct ?? 10.0
+    ),
+    loyalty_target_points: Number(
+      rawDb.settings?.loyalty_target_points ?? seed.settings.loyalty_target_points ?? 5
+    ),
+    loyalty_reward_offer:
+      rawDb.settings?.loyalty_reward_offer ||
+      seed.settings.loyalty_reward_offer ||
+      "10% OFF next bill",
   };
   const normalizedProperties: Property[] = (rawDb.properties ?? seed.properties).map((p) => ({
     ...p,
@@ -101,10 +117,29 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     payments: Array.isArray(inv.payments) ? inv.payments : [],
   }));
 
+  const normalizedLedger: TapServeLedgerEntry[] = (
+    rawDb.tapserve_ledger ?? seed.tapserve_ledger
+  ).map((l) => {
+    const basePrice = Number(l.base_price_total ?? l.base_total ?? 0);
+    const feeApplied = Number(l.platform_fee_applied ?? l.commission_amount ?? 0);
+    return {
+      ...l,
+      base_total: Number(l.base_total ?? basePrice),
+      base_price_total: basePrice,
+      display_mrp_total: Number(l.display_mrp_total ?? basePrice),
+      discount_given: Number(l.discount_given ?? 0),
+      platform_fee_applied: feeApplied,
+      commission_amount: Number(l.commission_amount ?? feeApplied),
+      guest_phone: l.guest_phone ?? null,
+      loyalty_point_awarded: Number(l.loyalty_point_awarded ?? 0),
+      loyalty_reward_claimed: Boolean(l.loyalty_reward_claimed),
+    };
+  });
+
   return {
     settings: mergedSettings,
     properties: normalizedProperties,
-    tapserve_ledger: rawDb.tapserve_ledger ?? seed.tapserve_ledger,
+    tapserve_ledger: normalizedLedger,
     qr_scans: rawDb.qr_scans ?? seed.qr_scans,
     webcraft_clients: normalizedWebcraft,
     brandboost_clients: normalizedBrandboost,

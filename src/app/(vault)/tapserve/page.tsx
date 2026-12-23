@@ -10,13 +10,16 @@ import {
   CheckCircle2,
   Copy,
   FileSpreadsheet,
+  Gift,
   IndianRupee,
   Loader2,
   Percent,
+  Phone,
   Plus,
   Power,
   Printer,
   QrCode,
+  Search,
   Share2,
   ShieldCheck,
   Sliders,
@@ -133,10 +136,15 @@ export default function TapServePage() {
     property_id: "",
     order_ref: "",
     base_total: "",
+    display_mrp_total: "",
+    guest_phone: "",
     payment_mode: "upi" as "upi" | "cash",
   });
 
   const [ledgerFilter, setLedgerFilter] = useState<"all" | "unpaid" | "settled">("all");
+  const [loyaltySearch, setLoyaltySearch] = useState("");
+  const [loyaltyPropFilter, setLoyaltyPropFilter] = useState("all");
+  const [claimingGuestKey, setClaimingGuestKey] = useState<string | null>(null);
 
   useEffect(() => {
     setChartsReady(true);
@@ -157,6 +165,79 @@ export default function TapServePage() {
       totalSettled: settled.reduce((s, l) => s + Number(l.commission_amount), 0),
     };
   }, [data]);
+
+  const guestLoyaltyList = useMemo(() => {
+    if (!data) return [];
+    const target = Math.max(1, Number(data.settings.loyalty_target_points ?? 5));
+    const map = new Map<
+      string,
+      {
+        key: string;
+        propertyId: string;
+        propertyName: string;
+        guestPhone: string;
+        totalPoints: number;
+        claimedRewards: number;
+        ordersCount: number;
+        totalSpent: number;
+        lastOrderAt: string;
+      }
+    >();
+
+    data.tapserve_ledger.forEach((l) => {
+      if (!l.guest_phone) return;
+      if (loyaltyPropFilter !== "all" && l.property_id !== loyaltyPropFilter) return;
+      const digits = l.guest_phone.replace(/\D/g, "");
+      const phoneKey = digits.length > 10 ? digits.slice(-10) : digits;
+      if (!phoneKey) return;
+      const key = `${l.property_id}::${phoneKey}`;
+      const propName =
+        data.properties.find((p) => p.id === l.property_id)?.name || "TapServe Property";
+      const existing = map.get(key);
+      if (existing) {
+        existing.totalPoints += Number(l.loyalty_point_awarded ?? 0);
+        existing.claimedRewards += l.loyalty_reward_claimed ? 1 : 0;
+        existing.ordersCount += 1;
+        existing.totalSpent += Number(l.base_price_total ?? l.base_total ?? 0);
+        if (l.created_at > existing.lastOrderAt) existing.lastOrderAt = l.created_at;
+      } else {
+        map.set(key, {
+          key,
+          propertyId: l.property_id,
+          propertyName: propName,
+          guestPhone: l.guest_phone,
+          totalPoints: Number(l.loyalty_point_awarded ?? 0),
+          claimedRewards: l.loyalty_reward_claimed ? 1 : 0,
+          ordersCount: 1,
+          totalSpent: Number(l.base_price_total ?? l.base_total ?? 0),
+          lastOrderAt: l.created_at,
+        });
+      }
+    });
+
+    const q = loyaltySearch.trim().toLowerCase();
+    return Array.from(map.values())
+      .map((item) => {
+        const unlockedRewards = Math.floor(item.totalPoints / target);
+        const availableToClaim = Math.max(0, unlockedRewards - item.claimedRewards);
+        const remainingPts = Math.max(0, item.totalPoints - item.claimedRewards * target);
+        const cyclePoints = availableToClaim > 0 ? target : remainingPts % target;
+        return {
+          ...item,
+          target,
+          unlockedRewards,
+          availableToClaim,
+          cyclePoints,
+        };
+      })
+      .filter((row) =>
+        q
+          ? row.guestPhone.toLowerCase().includes(q) ||
+            row.propertyName.toLowerCase().includes(q)
+          : true
+      )
+      .sort((a, b) => b.availableToClaim - a.availableToClaim || b.totalPoints - a.totalPoints);
+  }, [data, loyaltyPropFilter, loyaltySearch]);
 
   const qrAnalytics = useMemo(() => {
     if (!data) return null;
@@ -356,6 +437,10 @@ export default function TapServePage() {
           property_id: orderForm.property_id || data?.properties[0]?.id,
           order_ref: orderForm.order_ref,
           base_total: Number(orderForm.base_total || 0),
+          display_mrp_total: orderForm.display_mrp_total
+            ? Number(orderForm.display_mrp_total)
+            : undefined,
+          guest_phone: orderForm.guest_phone.trim() || undefined,
           payment_mode: orderForm.payment_mode,
         }),
       });
@@ -368,11 +453,18 @@ export default function TapServePage() {
         notify("Order Entry Failed", msg, "error");
         return;
       }
-      setOrderForm({ property_id: "", order_ref: "", base_total: "", payment_mode: "upi" });
+      setOrderForm({
+        property_id: "",
+        order_ref: "",
+        base_total: "",
+        display_mrp_total: "",
+        guest_phone: "",
+        payment_mode: "upi",
+      });
       setOrderModalOpen(false);
       notify(
         "Order Logged",
-        `Commission ₹${parsed.data.entry?.commission_amount ?? 0} calculated at ${parsed.data.entry?.commission_rate_applied ?? 0}%.`,
+        `Fee ₹${parsed.data.entry?.commission_amount ?? 0} calculated at ${parsed.data.entry?.commission_rate_applied ?? 0}%.`,
         "success",
         true
       );
@@ -383,6 +475,35 @@ export default function TapServePage() {
       notify("Order Entry Failed", msg, "error");
     } finally {
       setOrderSaving(false);
+    }
+  }
+
+  async function handleClaimLoyaltyReward(propertyId: string, guestPhone: string, key: string) {
+    setClaimingGuestKey(key);
+    try {
+      const res = await fetch("/api/tapserve/ledger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "claim_loyalty",
+          property_id: propertyId,
+          guest_phone: guestPhone,
+        }),
+      });
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok) {
+        notify("Claim Failed", parsed.error || "Could not claim loyalty reward.", "error");
+        return;
+      }
+      notify(
+        "Loyalty Reward Claimed",
+        `Redeemed ${data?.settings.loyalty_reward_offer || "Reward"} for ${guestPhone}.`,
+        "success",
+        true
+      );
+      await refreshData();
+    } finally {
+      setClaimingGuestKey(null);
     }
   }
 
@@ -1301,10 +1422,12 @@ export default function TapServePage() {
                   <tr className="border-b border-[#FDE2E7] text-[#6B5A60]">
                     <th className="py-2.5 px-3">Order Ref</th>
                     <th className="py-2.5 px-3">Property</th>
+                    <th className="py-2.5 px-3">Guest Phone</th>
                     <th className="py-2.5 px-3">Time (IST)</th>
-                    <th className="py-2.5 px-3">Order Total</th>
-                    <th className="py-2.5 px-3">Rate</th>
-                    <th className="py-2.5 px-3">Commission</th>
+                    <th className="py-2.5 px-3">MRP / Disc</th>
+                    <th className="py-2.5 px-3">Base Bill</th>
+                    <th className="py-2.5 px-3">Fee Rule</th>
+                    <th className="py-2.5 px-3">Platform Fee</th>
                     <th className="py-2.5 px-3">Mode</th>
                     <th className="py-2.5 px-3">Status</th>
                     <th className="py-2.5 px-3 text-right">Action</th>
@@ -1315,6 +1438,11 @@ export default function TapServePage() {
                     .filter((l) => ledgerFilter === "all" || l.status === ledgerFilter)
                     .map((entry) => {
                       const prop = data.properties.find((p) => p.id === entry.property_id);
+                      const basePrice = Number(entry.base_price_total ?? entry.base_total ?? 0);
+                      const displayMrp = Number(entry.display_mrp_total ?? basePrice);
+                      const disc = Number(entry.discount_given ?? Math.max(0, displayMrp - basePrice));
+                      const feeAmt = Number(entry.platform_fee_applied ?? entry.commission_amount ?? 0);
+                      const minBill = Number(data.settings.min_order_bill_for_fee ?? 500);
                       return (
                         <tr key={entry.id} className="hover:bg-[#FFF1F3]/40">
                           <td className="py-2.5 px-3 font-mono font-bold text-[#1F171A]">
@@ -1323,13 +1451,34 @@ export default function TapServePage() {
                           <td className="py-2.5 px-3 font-semibold">
                             {prop?.name || entry.property_id}
                           </td>
+                          <td className="py-2.5 px-3 font-mono text-[11px] text-[#5E4A51]">
+                            {entry.guest_phone || "—"}
+                          </td>
                           <td className="py-2.5 px-3 font-mono text-[11px] text-[#5E4A51] whitespace-nowrap">
                             {formatIstRelativeAndExact(entry.created_at)}
                           </td>
-                          <td className="py-2.5 px-3">{formatINR(entry.base_total)}</td>
-                          <td className="py-2.5 px-3">{entry.commission_rate_applied}%</td>
+                          <td className="py-2.5 px-3 text-[11px]">
+                            {disc > 0 ? (
+                              <span>
+                                <span className="line-through text-[#9A858C]">{formatINR(displayMrp)}</span>{" "}
+                                <span className="text-emerald-700 font-bold">-{formatINR(disc)}</span>
+                              </span>
+                            ) : (
+                              formatINR(displayMrp)
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold">{formatINR(basePrice)}</td>
+                          <td className="py-2.5 px-3">
+                            {basePrice < minBill && feeAmt === 0 ? (
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                                0% (&lt; ₹{minBill})
+                              </span>
+                            ) : (
+                              <span>{entry.commission_rate_applied}%</span>
+                            )}
+                          </td>
                           <td className="py-2.5 px-3 font-bold text-[#8B1E3F]">
-                            {formatINR(entry.commission_amount)}
+                            {formatINR(feeAmt)}
                           </td>
                           <td className="py-2.5 px-3 uppercase font-semibold">
                             {entry.payment_mode}
@@ -1364,6 +1513,126 @@ export default function TapServePage() {
                 </tbody>
               </table>
             </div>
+          </div>
+
+          {/* 5-Point Guest Loyalty Tracker */}
+          <div className="glass-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1F171A] flex items-center gap-2">
+                  <Gift className="h-5 w-5 text-[#8B1E3F]" />
+                  Guest Loyalty Tracker ({data.settings.loyalty_target_points ?? 5}-Point Engine)
+                </h2>
+                <p className="text-xs text-[#6B5A60]">
+                  Active Reward: <strong className="text-[#8B1E3F]">{data.settings.loyalty_reward_offer || "10% OFF next bill"}</strong> • Synced via POST /api/public/tapserve-order
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-[#9A858C] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={loyaltySearch}
+                    onChange={(e) => setLoyaltySearch(e.target.value)}
+                    placeholder="Search guest phone..."
+                    className="rounded-xl border border-[#FDE2E7] bg-white pl-8 pr-3 py-1.5 text-xs text-[#1F171A] focus:outline-none focus:border-[#8B1E3F]"
+                  />
+                </div>
+                <select
+                  value={loyaltyPropFilter}
+                  onChange={(e) => setLoyaltyPropFilter(e.target.value)}
+                  className="rounded-xl border border-[#FDE2E7] bg-white px-3 py-1.5 text-xs font-bold text-[#6E142C]"
+                >
+                  <option value="all">All Properties</option>
+                  {data.properties.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {guestLoyaltyList.length === 0 ? (
+              <div className="rounded-2xl bg-[#FFF1F3]/60 border border-[#FDE2E7] p-6 text-center text-xs text-[#6B5A60]">
+                No guest loyalty points recorded yet. Orders synced with a <code>guest_phone</code> appear here automatically.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {guestLoyaltyList.map((g) => {
+                  const pct = Math.min(100, Math.round((g.cyclePoints / g.target) * 100));
+                  return (
+                    <div
+                      key={g.key}
+                      className="rounded-2xl bg-white border border-[#FDE2E7] p-4 space-y-2.5 shadow-sm"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-mono font-extrabold text-[#1F171A] flex items-center gap-1.5">
+                            <Phone className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                            {g.guestPhone}
+                          </p>
+                          <p className="text-[11px] text-[#6B5A60]">{g.propertyName}</p>
+                        </div>
+                        {g.availableToClaim > 0 ? (
+                          <span className="rounded-full bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                            {g.availableToClaim} REWARD READY
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#FFF1F3] border border-[#FDE2E7] px-2.5 py-0.5 text-[10px] font-extrabold text-[#8B1E3F]">
+                            {g.cyclePoints} / {g.target} PTS
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] font-bold text-[#4A3B40]">
+                          <span>Progress ({g.cyclePoints} / {g.target} Points)</span>
+                          <span className="text-[#8B1E3F]">{pct}%</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#FFF1F3] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              g.availableToClaim > 0
+                                ? "bg-emerald-600"
+                                : "bg-gradient-to-r from-[#8B1E3F] to-[#6E142C]"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-[#6B5A60] pt-1 border-t border-[#FFF1F3]">
+                        <span>
+                          Unlocked: <strong className="text-[#1F171A]">{g.unlockedRewards}</strong> •
+                          Claimed: <strong className="text-emerald-700">{g.claimedRewards}</strong>
+                        </span>
+                        <span>{g.ordersCount} orders ({formatINR(g.totalSpent)})</span>
+                      </div>
+
+                      {g.availableToClaim > 0 && (
+                        <button
+                          type="button"
+                          disabled={claimingGuestKey === g.key}
+                          onClick={() =>
+                            handleClaimLoyaltyReward(g.propertyId, g.guestPhone, g.key)
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white py-2 text-xs font-bold disabled:opacity-60"
+                        >
+                          {claimingGuestKey === g.key ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Gift className="h-3.5 w-3.5" />
+                          )}
+                          Claim Reward ({data.settings.loyalty_reward_offer || "10% OFF"})
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1652,16 +1921,44 @@ export default function TapServePage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
-                  Order Subtotal (₹)
+                  Hotel Base Bill (₹) *
                 </label>
                 <input
                   required
                   type="number"
                   min="1"
-                  placeholder="e.g. 2500"
+                  placeholder="e.g. 650"
                   value={orderForm.base_total}
                   onChange={(e) => setOrderForm((f) => ({ ...f, base_total: e.target.value }))}
                   className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Display MRP Total (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Optional (e.g. 715)"
+                  value={orderForm.display_mrp_total}
+                  onChange={(e) =>
+                    setOrderForm((f) => ({ ...f, display_mrp_total: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#4A3B40] mb-1">
+                  Guest Phone (Loyalty)
+                </label>
+                <input
+                  placeholder="+91 98290..."
+                  value={orderForm.guest_phone}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, guest_phone: e.target.value }))}
+                  className="w-full rounded-xl border border-[#FDE2E7] px-3 py-2 text-xs font-mono"
                 />
               </div>
               <div>
@@ -1680,6 +1977,9 @@ export default function TapServePage() {
                 </select>
               </div>
             </div>
+            <p className="text-[11px] text-[#6B5A60] bg-[#FFF1F3] rounded-xl px-3 py-2 border border-[#FDE2E7]">
+              Platform Fee Rule: Bills below <strong>₹{data.settings.min_order_bill_for_fee ?? 500}</strong> incur <strong>₹0</strong> fee; bills &ge; ₹{data.settings.min_order_bill_for_fee ?? 500} apply property rate.
+            </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

@@ -64,6 +64,11 @@ export default function SettingsPage() {
     gst_udyam_note: "",
     document_footer_text: "",
     global_commission_rate: "3.00",
+    platform_fee_rate: "3.00",
+    min_order_bill_for_fee: "500",
+    default_markup_pct: "10",
+    loyalty_target_points: "5",
+    loyalty_reward_offer: "10% OFF next bill",
     default_suspension_message: "",
     default_upi_vpa: "tarun.8240@ptyes",
     invoice_prefix: "TK-INV-2026-",
@@ -87,6 +92,11 @@ export default function SettingsPage() {
       gst_udyam_note: s.gst_udyam_note,
       document_footer_text: s.document_footer_text,
       global_commission_rate: String(s.global_commission_rate),
+      platform_fee_rate: String(s.platform_fee_rate ?? 3.0),
+      min_order_bill_for_fee: String(s.min_order_bill_for_fee ?? 500),
+      default_markup_pct: String(s.default_markup_pct ?? 10),
+      loyalty_target_points: String(s.loyalty_target_points ?? 5),
+      loyalty_reward_offer: s.loyalty_reward_offer || "10% OFF next bill",
       default_suspension_message: s.default_suspension_message,
       default_upi_vpa: s.default_upi_vpa,
       invoice_prefix: s.invoice_prefix,
@@ -108,6 +118,10 @@ export default function SettingsPage() {
         body: JSON.stringify({
           ...form,
           global_commission_rate: Number(form.global_commission_rate),
+          platform_fee_rate: Number(form.platform_fee_rate),
+          min_order_bill_for_fee: Number(form.min_order_bill_for_fee),
+          default_markup_pct: Number(form.default_markup_pct),
+          loyalty_target_points: Number(form.loyalty_target_points),
           default_gst_rate: Number(form.default_gst_rate),
         }),
       });
@@ -319,21 +333,102 @@ export default function SettingsPage() {
                     TapServe Global Controls (Exposed to Client Apps)
                   </h2>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
-                      Default Global Commission %
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min="0"
-                      max="50"
-                      value={form.global_commission_rate}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, global_commission_rate: e.target.value }))
-                      }
-                      className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Default Global Commission %
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="50"
+                        value={form.global_commission_rate}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, global_commission_rate: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Platform Fee Rate (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="50"
+                        value={form.platform_fee_rate}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, platform_fee_rate: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Min Bill for Fee (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={form.min_order_bill_for_fee}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, min_order_bill_for_fee: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Default Markup (%)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="0"
+                        max="100"
+                        value={form.default_markup_pct}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, default_markup_pct: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Loyalty Target Points
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={form.loyalty_target_points}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, loyalty_target_points: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-sm font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#4A3B40] mb-1">
+                        Loyalty Reward Offer
+                      </label>
+                      <input
+                        required
+                        value={form.loyalty_reward_offer}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, loyalty_reward_offer: e.target.value }))
+                        }
+                        placeholder="e.g. 10% OFF next bill"
+                        className="w-full rounded-xl border border-[#FDE2E7] bg-white px-3 py-2 text-xs font-semibold"
+                      />
+                    </div>
                   </div>
 
                   <div>
