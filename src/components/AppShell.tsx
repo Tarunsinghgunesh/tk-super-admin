@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
+  BellRing,
   Building2,
   CheckSquare,
   Clock,
@@ -62,7 +63,8 @@ export function AppShell({
     soundMuted,
     toggleMute,
     pushPermission,
-    enablePushNotifications,
+    pushSubscribed,
+    togglePushNotifications,
     canInstallPwa,
     promptInstallPwa,
   } = useVault();
@@ -299,6 +301,28 @@ export function AppShell({
                 {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
 
+              <button
+                type="button"
+                onClick={togglePushNotifications}
+                disabled={pushPermission === "unsupported"}
+                title={
+                  pushSubscribed
+                    ? "Push Alerts Active (Click to Pause)"
+                    : "Enable Push Alerts on this device"
+                }
+                className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 border text-[11px] font-bold transition-colors disabled:opacity-50 ${
+                  pushSubscribed
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    : "bg-[#FFF1F3] border-[#FDE2E7] text-[#8B1E3F] hover:bg-[#FDE2E7]"
+                }`}
+                aria-label="Toggle Push Alerts"
+              >
+                <BellRing className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden xl:inline">
+                  {pushSubscribed ? "Push Alerts ON" : "Enable Push Alerts"}
+                </span>
+              </button>
+
               <div className="relative">
                 <button
                   onClick={() => setNotifOpen((p) => !p)}
@@ -313,19 +337,44 @@ export function AppShell({
                   )}
                 </button>
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white shadow-2xl border border-[#FDE2E7] p-4 z-50">
-                    <div className="flex items-center justify-between mb-2">
+                  <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white shadow-2xl border border-[#FDE2E7] p-4 z-50">
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
                       <p className="text-xs font-bold text-[#6E142C]">Command Alerts</p>
-                      {pushPermission !== "granted" && (
-                        <button
-                          onClick={enablePushNotifications}
-                          className="text-[11px] font-semibold text-white bg-[#8B1E3F] px-2.5 py-1 rounded-lg hover:bg-[#6E142C]"
-                        >
-                          Enable Push
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={togglePushNotifications}
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors ${
+                          pushSubscribed
+                            ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                            : "text-white bg-[#8B1E3F] hover:bg-[#6E142C]"
+                        }`}
+                      >
+                        {pushSubscribed ? "Push ON (Turn OFF)" : "Enable Push Alerts"}
+                      </button>
                     </div>
-                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {(data?.team_tasks || [])
+                        .filter(
+                          (t) =>
+                            (t.completed_at || (t.needs_approval && !t.approved_at)) &&
+                            session.role === "super_admin"
+                        )
+                        .slice(0, 3)
+                        .map((t) => (
+                          <Link
+                            key={`task-${t.id}`}
+                            href="/team"
+                            onClick={() => setNotifOpen(false)}
+                            className="block rounded-xl bg-amber-50 border border-amber-200 p-2.5 hover:bg-amber-100/70"
+                          >
+                            <p className="text-xs font-bold text-[#6E142C] truncate">
+                              {t.completed_at ? "Completed" : "Needs Approval"}: {t.title}
+                            </p>
+                            <p className="text-[11px] text-[#5E4A51] truncate">
+                              {t.assignee} • {t.vertical.toUpperCase()}
+                            </p>
+                          </Link>
+                        ))}
                       {(data?.inbox_messages || [])
                         .filter((m) => !m.is_read)
                         .slice(0, 4)

@@ -114,7 +114,10 @@ export async function POST(req: Request) {
           if (error) {
             throw new Error(error.message || "Failed to insert split payouts.");
           }
-          await sb.from("cashbook_entries").insert(agencyFundEntry);
+          const { error: cbErr } = await sb.from("cashbook_entries").insert(agencyFundEntry);
+          if (cbErr) {
+            throw new Error(`Split payouts saved, but Cashbook reserve failed: ${cbErr.message}`);
+          }
           return newPayouts;
         },
         (db) => {
@@ -266,7 +269,10 @@ export async function PATCH(req: Request) {
             notes: `Payout UTR: ${rec.utr_ref || "Settled"} | ${rec.notes}`,
             created_at: new Date().toISOString(),
           };
-          await sb.from("cashbook_entries").insert(expense);
+          const { error: cbErr } = await sb.from("cashbook_entries").insert(expense);
+          if (cbErr) {
+            throw new Error(`Payout updated, but Cashbook sync failed: ${cbErr.message}`);
+          }
         }
 
         return { before: before as TeamPayoutRecord, after: after as TeamPayoutRecord };

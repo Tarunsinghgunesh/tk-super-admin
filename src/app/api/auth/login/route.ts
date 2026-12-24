@@ -15,6 +15,7 @@ import {
   verifyEmailOtpChallenge,
 } from "@/lib/auth";
 import { recordAuditLog } from "@/lib/db";
+import { sendResendTransactionalEmail } from "@/lib/email";
 import {
   checkSlidingWindowRateLimit,
   clearRateLimit,
@@ -128,31 +129,45 @@ export async function POST(req: Request) {
       }
 
       const { code, challengeToken: nextChallenge } = createEmailOtpChallenge(cleanEmail);
-      const resendKey = process.env.RESEND_API_KEY?.trim();
       let delivery: "resend" | "console" = "console";
 
-      if (resendKey) {
-        const alertsFrom =
-          process.env.EMAIL_ALERTS_FROM?.trim() || "TK Vault <hello@tkwebsolutions.in>";
-        try {
-          const res = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${resendKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              from: alertsFrom,
-              to: [cleanEmail],
-              reply_to: "support@tkwebsolutions.in",
-              subject: `[TK Vault OTP] Verification Code for ${member.name} (5 Min)`,
-              text: `Namaste ${member.name},\n\nYour TK Vault 6-digit verification OTP is: ${code}\nRole: ${member.designation}\nExpires in 5 minutes.\nRequest IP: ${ip}`,
-            }),
-          });
-          if (res.ok) delivery = "resend";
-        } catch {
-          delivery = "console";
-        }
+      if (process.env.RESEND_API_KEY?.trim()) {
+        const otpText = [
+          `Namaste ${member.name},`,
+          ``,
+          `Your TK Super Admin Vault 6-digit login OTP is: ${code}`,
+          `Role: ${member.designation}`,
+          `Valid for: 5 minutes`,
+          `Request IP: ${ip}`,
+          ``,
+          `If you did not request this code, alert Super Admin immediately.`,
+          `— TK Web Solutions Security`,
+        ].join("\n");
+
+        const otpHtml = `
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;border:1px solid #F3C6D0;border-radius:14px;overflow:hidden;background:#FFFFFF;color:#1F171A;">
+          <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:18px 22px;">
+            <p style="margin:0;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:#FDE2E7;">TK Super Admin Vault • Login OTP</p>
+            <h2 style="margin:6px 0 0;font-size:18px;">Verification Code for ${member.name}</h2>
+          </div>
+          <div style="padding:22px;font-size:14px;line-height:1.6;">
+            <p style="margin:0 0 12px;">Namaste <strong>${member.name}</strong> (${member.designation}),</p>
+            <div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:14px;text-align:center;margin:14px 0;">
+              <span style="font-size:28px;font-weight:800;letter-spacing:6px;color:#8B1E3F;font-family:monospace;">${code}</span>
+            </div>
+            <p style="margin:0;font-size:12px;color:#5E4A51;">Expires in 5 minutes. Request IP: <code>${ip}</code></p>
+          </div>
+        </div>`;
+
+        const mailRes = await sendResendTransactionalEmail({
+          to: cleanEmail,
+          subject: `[TK Vault OTP] Verification Code for ${member.name} (5 Min)`,
+          html: otpHtml,
+          text: otpText,
+          category: "alerts",
+          replyTo: "support@tkwebsolutions.in",
+        });
+        if (mailRes.ok) delivery = "resend";
       }
 
       if (delivery === "console" && process.env.NODE_ENV !== "production") {

@@ -2,12 +2,24 @@
 
 import React, { useMemo, useState } from "react";
 import Image from "next/image";
-import { CheckCircle2, IndianRupee, Lock, Plus, ShieldCheck, Unlock } from "lucide-react";
+import {
+  BellRing,
+  Check,
+  CheckCircle2,
+  Clock,
+  IndianRupee,
+  Loader2,
+  Lock,
+  Plus,
+  ShieldCheck,
+  Unlock,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TeamAgreementsSection } from "@/components/TeamAgreementsSection";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { TEAM_ROSTER } from "@/lib/rbac";
+import { parseApiResponse } from "@/lib/safeFetch";
 import {
   TaskPriority,
   TaskWorkflowStatus,
@@ -45,6 +57,8 @@ export default function TeamApprovalsPage() {
   const [memberFilter, setMemberFilter] = useState<"all" | TeamMember>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | TaskWorkflowStatus>("all");
   const [modalOpen, setModalOpen] = useState(false);
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -76,47 +90,83 @@ export default function TeamApprovalsPage() {
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/team", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      notify("Create Failed", err.error || "Could not assign task.", "error");
-      return;
+    setCreatingTask(true);
+    try {
+      const res = await fetch("/api/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const parsed = await parseApiResponse<{
+        notifications?: { emailSent?: boolean; pushSent?: number };
+      }>(res);
+      if (!parsed.ok) {
+        notify("Create Failed", parsed.error || "Could not assign task.", "error");
+        return;
+      }
+      const notifInfo = parsed.data.notifications;
+      const dispatchSummary = [
+        notifInfo?.emailSent ? "Email sent" : null,
+        notifInfo?.pushSent ? `${notifInfo.pushSent} push alert(s)` : null,
+      ]
+        .filter(Boolean)
+        .join(" + ");
+      setModalOpen(false);
+      setForm({
+        title: "",
+        description: "",
+        assignee: "Anirudh Singh",
+        vertical: "brandboost",
+        priority: "normal",
+        status: "new",
+        needs_approval: true,
+        due_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+      });
+      notify(
+        "Task Assigned",
+        `Assigned to ${form.assignee}${dispatchSummary ? ` (${dispatchSummary})` : ""}`,
+        "success",
+        true
+      );
+      await refreshData();
+    } finally {
+      setCreatingTask(false);
     }
-    setModalOpen(false);
-    setForm({
-      title: "",
-      description: "",
-      assignee: "Anirudh Singh",
-      vertical: "brandboost",
-      priority: "normal",
-      status: "new",
-      needs_approval: true,
-      due_date: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
-    });
-    notify("Task Assigned", `Assigned to ${form.assignee}`);
-    await refreshData();
   }
 
   async function updateTask(payload: {
     id: string;
     status?: TeamTask["status"];
+    workflow_action?: "accept" | "complete";
     approve?: boolean;
   }) {
-    const res = await fetch("/api/team", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (res.ok) {
-      notify(payload.approve ? "Deliverable Approved" : "Task Updated", "Synced to audit log.");
-      await refreshData();
-    } else {
-      notify("Update Blocked", json.error || "Not authorized for this change.", "error");
+    setUpdatingTaskId(payload.id);
+    try {
+      const res = await fetch(`/api/tasks/${encodeURIComponent(payload.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: payload.status,
+          workflow_action: payload.workflow_action,
+          approve: payload.approve,
+        }),
+      });
+      const parsed = await parseApiResponse(res);
+      if (parsed.ok) {
+        const toastTitle = payload.approve
+          ? "Deliverable Approved"
+          : payload.workflow_action === "accept"
+            ? "Task Accepted"
+            : payload.workflow_action === "complete"
+              ? "Marked Completed"
+              : "Task Updated";
+        notify(toastTitle, "Synced to timeline & audit log.", "success", true);
+        await refreshData();
+      } else {
+        notify("Update Blocked", parsed.error || "Not authorized for this change.", "error");
+      }
+    } finally {
+      setUpdatingTaskId(null);
     }
   }
 
@@ -247,14 +297,68 @@ export default function TeamApprovalsPage() {
             })}
           </div>
 
+          {/* Super Admin Status Alerts Banner */}
+          {session.role === "super_admin" &&
+            (data.team_tasks || []).some(
+              (t) =>
+                (t.completed_at && !t.approved_at) ||
+                (t.accepted_at && t.status === "in_progress")
+            ) && (
+              <div className="rounded-2xl bg-gradient-to-r from-[#FFF1F3] to-white border border-[#F3C6D0] p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-extrabold text-[#6E142C] flex items-center gap-1.5">
+                    <BellRing className="h-4 w-4 text-[#8B1E3F]" />
+                    Live Team Status Alerts
+                  </p>
+                  <span className="text-[10px] font-bold uppercase text-[#8B1E3F]">
+                    Super Admin Feed
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {(data.team_tasks || [])
+                    .filter(
+                      (t) =>
+                        (t.completed_at && !t.approved_at) ||
+                        (t.accepted_at && t.status === "in_progress")
+                    )
+                    .slice(0, 6)
+                    .map((t) => (
+                      <div
+                        key={`alert-${t.id}`}
+                        className="rounded-xl bg-white border border-[#FDE2E7] px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1F171A] truncate">{t.title}</p>
+                          <p className="text-[10px] text-[#5E4A51] truncate">
+                            {t.completed_at
+                              ? `Completed by ${t.assignee} • ${formatIstRelativeAndExact(t.completed_at)}`
+                              : `Accepted by ${t.assignee} • ${formatIstRelativeAndExact(t.accepted_at!)}`}
+                          </p>
+                        </div>
+                        {t.completed_at && !t.approved_at && (
+                          <button
+                            type="button"
+                            disabled={updatingTaskId === t.id}
+                            onClick={() => updateTask({ id: t.id, approve: true })}
+                            className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[10px] font-bold disabled:opacity-50"
+                          >
+                            Approve
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
           {/* Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
               {session.role !== "media" && (
                 <>
                   <button
                     onClick={() => setMemberFilter("all")}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    className={`min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-bold ${
                       memberFilter === "all"
                         ? "bg-[#8B1E3F] text-white"
                         : "bg-[#FFF1F3] text-[#6E142C]"
@@ -266,7 +370,7 @@ export default function TeamApprovalsPage() {
                     <button
                       key={m}
                       onClick={() => setMemberFilter(m)}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                      className={`min-h-[36px] rounded-xl px-3 py-1.5 text-xs font-bold ${
                         memberFilter === m
                           ? "bg-[#8B1E3F] text-white"
                           : "bg-[#FFF1F3] text-[#6E142C]"
@@ -280,7 +384,7 @@ export default function TeamApprovalsPage() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as "all" | TaskWorkflowStatus)}
-                className="rounded-xl border border-[#FDE2E7] bg-white px-3 py-1.5 text-xs font-bold text-[#6E142C]"
+                className="min-h-[36px] rounded-xl border border-[#FDE2E7] bg-white px-3 py-1.5 text-xs font-bold text-[#6E142C]"
               >
                 <option value="all">All Statuses</option>
                 {WORKFLOW_STATUSES.map((s) => (
@@ -288,13 +392,15 @@ export default function TeamApprovalsPage() {
                     {s.label}
                   </option>
                 ))}
+                <option value="in_progress">In Progress</option>
+                <option value="done">Done</option>
               </select>
             </div>
 
             {permissions.canAssignAnyTask && (
               <button
                 onClick={() => setModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
+                className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
               >
                 <Plus className="h-4 w-4" />
                 Assign Work
@@ -363,15 +469,35 @@ export default function TeamApprovalsPage() {
                         <span className="font-bold text-[#6E142C]">{task.assignee}</span>
                         <span className="text-[#6B5A60]">Due {task.due_date}</span>
                       </div>
-                      <p className="text-[10px] text-[#8B1E3F] font-semibold">
-                        {task.approved_at
-                          ? `Approved by ${task.approved_by || "Tarun Singh"}: ${formatIstRelativeAndExact(task.approved_at)}`
-                          : `Assigned: ${formatIstRelativeAndExact(task.created_at)}`}
-                      </p>
 
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="space-y-0.5 text-[10px]">
+                        <p className="text-[#8B1E3F] font-semibold">
+                          Assigned: {formatIstRelativeAndExact(task.created_at)}
+                        </p>
+                        {task.accepted_at && (
+                          <p className="text-amber-700 font-semibold flex items-center gap-1">
+                            <Clock className="h-3 w-3 shrink-0" />
+                            Accepted: {formatIstRelativeAndExact(task.accepted_at)}
+                          </p>
+                        )}
+                        {task.completed_at && (
+                          <p className="text-emerald-700 font-semibold flex items-center gap-1">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            Completed: {formatIstRelativeAndExact(task.completed_at)}
+                          </p>
+                        )}
+                        {task.approved_at && (
+                          <p className="text-emerald-800 font-bold">
+                            Approved by {task.approved_by || "Tarun Singh"}:{" "}
+                            {formatIstRelativeAndExact(task.approved_at)}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Accept / Mark Completed / Status Row */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <select
-                          disabled={!canUpdateStatus}
+                          disabled={!canUpdateStatus || updatingTaskId === task.id}
                           value={task.status}
                           onChange={(e) =>
                             updateTask({
@@ -379,31 +505,75 @@ export default function TeamApprovalsPage() {
                               status: e.target.value as TeamTask["status"],
                             })
                           }
-                          className="rounded-xl border border-[#FDE2E7] bg-white px-2.5 py-1.5 text-xs font-bold disabled:opacity-60"
+                          className="min-h-[38px] rounded-xl border border-[#FDE2E7] bg-white px-2.5 py-1.5 text-xs font-bold disabled:opacity-60"
                         >
                           <option value="new">New</option>
+                          <option value="in_progress">In Progress</option>
                           <option value="shoot">Shoot</option>
                           <option value="editing">Editing</option>
                           <option value="review">In Review</option>
-                          <option value="delivered">Delivered</option>
+                          <option value="delivered">Delivered / Completed</option>
                           {permissions.canOverrideTaskStatus && <option value="paid">Paid</option>}
                           {task.status === "todo" && <option value="todo">To Do</option>}
-                          {task.status === "in_progress" && (
-                            <option value="in_progress">In Progress</option>
-                          )}
                           {task.status === "done" && <option value="done">Done</option>}
                         </select>
 
-                        {permissions.canOverrideTaskStatus &&
-                          task.needs_approval &&
-                          !task.approved_at && (
-                            <button
-                              onClick={() => updateTask({ id: task.id, approve: true })}
-                              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold"
-                            >
-                              Approve
-                            </button>
-                          )}
+                        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                          {canUpdateStatus &&
+                            !task.accepted_at &&
+                            (task.status === "new" || task.status === "todo") && (
+                              <button
+                                type="button"
+                                disabled={updatingTaskId === task.id}
+                                onClick={() =>
+                                  updateTask({ id: task.id, workflow_action: "accept" })
+                                }
+                                className="flex-1 sm:flex-initial min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#FFF1F3] border border-[#8B1E3F]/40 hover:bg-[#FDE2E7] text-[#6E142C] px-3 py-1.5 text-xs font-bold disabled:opacity-60"
+                              >
+                                {updatingTaskId === task.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                                )}
+                                Accept Task
+                              </button>
+                            )}
+
+                          {canUpdateStatus &&
+                            !task.completed_at &&
+                            task.status !== "delivered" &&
+                            task.status !== "done" &&
+                            task.status !== "paid" && (
+                              <button
+                                type="button"
+                                disabled={updatingTaskId === task.id}
+                                onClick={() =>
+                                  updateTask({ id: task.id, workflow_action: "complete" })
+                                }
+                                className="flex-1 sm:flex-initial min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] hover:opacity-95 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-60"
+                              >
+                                {updatingTaskId === task.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                )}
+                                Mark Completed
+                              </button>
+                            )}
+
+                          {permissions.canOverrideTaskStatus &&
+                            task.needs_approval &&
+                            !task.approved_at && (
+                              <button
+                                type="button"
+                                disabled={updatingTaskId === task.id}
+                                onClick={() => updateTask({ id: task.id, approve: true })}
+                                className="flex-1 sm:flex-initial min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-60"
+                              >
+                                Approve
+                              </button>
+                            )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -581,16 +751,19 @@ export default function TeamApprovalsPage() {
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                disabled={creatingTask}
                 onClick={() => setModalOpen(false)}
-                className="rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
+                className="min-h-[38px] rounded-xl px-4 py-2 text-xs font-bold text-[#6B5A60]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold"
+                disabled={creatingTask}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#8B1E3F] text-white px-4 py-2 text-xs font-bold disabled:opacity-60"
               >
-                Assign Work
+                {creatingTask && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {creatingTask ? "Assigning & Notifying..." : "Assign Work"}
               </button>
             </div>
           </form>

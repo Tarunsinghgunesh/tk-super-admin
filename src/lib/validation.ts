@@ -392,7 +392,7 @@ export const createTaskSchema = z.object({
 });
 
 export const updateTaskSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).optional(),
   assignee: z
     .enum(["Tarun Singh", "Krishna Lodhi", "Dinesh Suman", "Anirudh Singh", "Prince"])
     .optional(),
@@ -400,6 +400,7 @@ export const updateTaskSchema = z.object({
   status: z
     .enum(["new", "shoot", "editing", "review", "delivered", "paid", "todo", "in_progress", "done"])
     .optional(),
+  workflow_action: z.enum(["accept", "complete"]).optional(),
   needs_approval: z.boolean().optional(),
   approve: z.boolean().optional(),
 });

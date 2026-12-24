@@ -315,6 +315,9 @@ export interface TeamTask {
   needs_approval: boolean;
   approved_by: string | null;
   approved_at: string | null;
+  accepted_at?: string | null;
+  completed_at?: string | null;
+  updated_at?: string | null;
   due_date: string;
   created_at: string;
 }
@@ -381,6 +384,8 @@ export interface PushSubscriptionRecord {
   endpoint: string;
   p256dh: string;
   auth: string;
+  member_email?: string | null;
+  member_name?: string | null;
   user_agent: string | null;
   created_at: string;
 }

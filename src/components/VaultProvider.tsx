@@ -54,7 +54,9 @@ interface VaultContextValue {
   soundMuted: boolean;
   toggleMute: () => void;
   pushPermission: NotificationPermission | "unsupported";
+  pushSubscribed: boolean;
   enablePushNotifications: () => Promise<boolean>;
+  togglePushNotifications: () => Promise<boolean>;
   canInstallPwa: boolean;
   promptInstallPwa: () => Promise<void>;
   refreshData: () => Promise<void>;
@@ -101,6 +103,7 @@ export function VaultProvider({
   const [pushPermission, setPushPermission] = useState<NotificationPermission | "unsupported">(
     "default"
   );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const prevUnreadRef = useRef<number | null>(null);
   const prevLedgerLenRef = useRef<number | null>(null);
@@ -190,7 +193,13 @@ export function VaultProvider({
       window.addEventListener("beforeinstallprompt", installHandler);
 
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+        navigator.serviceWorker
+          .register("/sw.js")
+          .then((reg) => reg.pushManager?.getSubscription())
+          .then((sub) => {
+            if (sub) setPushSubscribed(true);
+          })
+          .catch(() => undefined);
         navigator.serviceWorker.addEventListener("message", (event) => {
           if (event.data?.type === "TK_PUSH_ALERT") {
             const payload = event.data.payload || {};
@@ -270,6 +279,7 @@ export function VaultProvider({
       });
 
       if (!res.ok) throw new Error("Failed to register push subscription.");
+      setPushSubscribed(true);
       notify("Push Notifications Active", "You will receive live alerts on this device.", "success", true);
       await refreshData();
       return true;
@@ -282,6 +292,36 @@ export function VaultProvider({
       return false;
     }
   }, [notify, refreshData]);
+
+  const togglePushNotifications = useCallback(async () => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+      return enablePushNotifications();
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      if (existing && pushSubscribed) {
+        await fetch("/api/push/subscribe", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        });
+        await existing.unsubscribe();
+        setPushSubscribed(false);
+        notify("Push Alerts Paused", "Unsubscribed this browser from Vault push alerts.", "info");
+        await refreshData();
+        return false;
+      }
+      return enablePushNotifications();
+    } catch (err) {
+      notify(
+        "Push Toggle Error",
+        err instanceof Error ? err.message : "Could not update push subscription",
+        "error"
+      );
+      return false;
+    }
+  }, [enablePushNotifications, notify, pushSubscribed, refreshData]);
 
   const permissions = data?.permissions || getRolePermissions(sessionState.role);
 
@@ -298,7 +338,9 @@ export function VaultProvider({
         soundMuted,
         toggleMute,
         pushPermission,
+        pushSubscribed,
         enablePushNotifications,
+        togglePushNotifications,
         canInstallPwa: Boolean(installEvent),
         promptInstallPwa,
         refreshData,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import { sendResendTransactionalEmail } from "@/lib/email";
 import { createInvoiceViewToken } from "@/lib/invoiceToken";
 import { loadServerPdfAssets } from "@/lib/pdfAssetsServer";
 import { generateClientInvoicePdf } from "@/lib/pdfGenerator";
@@ -297,46 +298,44 @@ export async function POST(req: Request) {
     </div>
   </div>`;
 
-  const fromEmail =
-    process.env.EMAIL_FROM?.trim() || "TK Web Solutions <billing@tkwebsolutions.in>";
+  const plainText = [
+    `Namaste ${d.client_name} ji,`,
+    ``,
+    isAdvance
+      ? `50% Advance Payment Request for ${d.business_name} (${d.invoice_number}):`
+      : `Official Invoice ${d.invoice_number} for ${d.business_name}:`,
+    `Total Invoice Value: ${formatINR(d.total_amount)}`,
+    isAdvance
+      ? `50% Advance Payable Now: ${formatINR(advanceAmount)} | Remaining: ${formatINR(remainingAfterAdvance)}`
+      : `Total Paid: ${formatINR(paidToDate)} | Remaining Balance Due: ${formatINR(balanceDue)}`,
+    `UPI ID: ${upiVpa} (Name: ${s.founder_name})`,
+    `View / Print PDF Invoice: ${pdfViewUrl}`,
+    ``,
+    `— ${s.founder_name} | ${s.company_name} (${s.company_website})`,
+  ].join("\n");
 
-  const resendRes = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${resendKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: fromEmail,
-      to: [toEmail],
-      reply_to: "billing@tkwebsolutions.in",
-      subject,
-      html,
-      attachments: [
-        {
-          filename: `${sanitizeText(d.invoice_number, 60).replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`,
-          content: Buffer.from(pdfBytes).toString("base64"),
-        },
-      ],
-    }),
+  const resendResult = await sendResendTransactionalEmail({
+    to: toEmail,
+    subject,
+    html,
+    text: plainText,
+    category: "billing",
+    replyTo: "billing@tkwebsolutions.in",
+    attachments: [
+      {
+        filename: `${sanitizeText(d.invoice_number, 60).replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`,
+        content: Buffer.from(pdfBytes).toString("base64"),
+      },
+    ],
   });
 
-  const resendText = await resendRes.text();
-  let resendJson: { id?: string; message?: string } = {};
-  try {
-    resendJson = JSON.parse(resendText);
-  } catch {
-    resendJson = { message: resendText };
-  }
-
-  if (!resendRes.ok) {
+  if (!resendResult.ok) {
     return NextResponse.json(
-      {
-        error: `Resend failed (${resendRes.status}): ${resendJson.message || "Verify sender domain or API key"}`,
-      },
+      { error: resendResult.error || "Resend failed to deliver invoice email." },
       { status: 502 }
     );
   }
+  const resendJson = { id: resendResult.id || undefined };
 
   const nowIso = new Date().toISOString();
   await mutateLocalOrSupabase(

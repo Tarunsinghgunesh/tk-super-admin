@@ -4,9 +4,12 @@ import { PushSubscriptionRecord } from "@/types/vault";
 let vapidConfigured = false;
 
 function ensureVapidConfigured(): boolean {
-  const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const priv = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || "mailto:tarunsinghgunesh@gmail.com";
+  const pub =
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ||
+    process.env.VAPID_PUBLIC_KEY?.trim();
+  const priv = process.env.VAPID_PRIVATE_KEY?.trim();
+  const subject =
+    process.env.VAPID_SUBJECT?.trim() || "mailto:founder@tkwebsolutions.in";
 
   if (!pub || !priv) return false;
   if (!vapidConfigured) {
@@ -18,19 +21,53 @@ function ensureVapidConfigured(): boolean {
 
 export async function dispatchWebPushNotifications(
   subscriptions: PushSubscriptionRecord[],
-  payload: { title: string; body: string; url?: string; tag?: string }
-): Promise<{ sent: number; failed: number; vapidReady: boolean }> {
+  payload: {
+    title: string;
+    body: string;
+    url?: string;
+    tag?: string;
+    targetMemberNames?: string[];
+    targetEmails?: string[];
+    includeUntagged?: boolean;
+  }
+): Promise<{ sent: number; failed: number; targeted: number; vapidReady: boolean }> {
   const vapidReady = ensureVapidConfigured();
-  if (!vapidReady || subscriptions.length === 0) {
-    return { sent: 0, failed: 0, vapidReady };
+  const hasTargets =
+    (payload.targetMemberNames && payload.targetMemberNames.length > 0) ||
+    (payload.targetEmails && payload.targetEmails.length > 0);
+
+  const filtered = hasTargets
+    ? subscriptions.filter((sub) => {
+        const subName = (sub.member_name || "").trim().toLowerCase();
+        const subEmail = (sub.member_email || "").trim().toLowerCase();
+        if (!subName && !subEmail) {
+          return payload.includeUntagged === true;
+        }
+        const matchesName = (payload.targetMemberNames || []).some(
+          (n) => n.trim().toLowerCase() === subName
+        );
+        const matchesEmail = (payload.targetEmails || []).some(
+          (e) => e.trim().toLowerCase() === subEmail
+        );
+        return matchesName || matchesEmail;
+      })
+    : subscriptions;
+
+  if (!vapidReady || filtered.length === 0) {
+    return { sent: 0, failed: 0, targeted: filtered.length, vapidReady };
   }
 
   let sent = 0;
   let failed = 0;
-  const message = JSON.stringify(payload);
+  const message = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    url: payload.url || "/",
+    tag: payload.tag || "tk-vault-alert",
+  });
 
   await Promise.all(
-    subscriptions.map(async (sub) => {
+    filtered.map(async (sub) => {
       try {
         await webpush.sendNotification(
           {
@@ -40,11 +77,16 @@ export async function dispatchWebPushNotifications(
           message
         );
         sent += 1;
-      } catch {
+      } catch (err) {
+        console.error(
+          "[WEB_PUSH_DELIVERY_FAILED]",
+          sub.member_email || sub.endpoint.slice(0, 40),
+          err instanceof Error ? err.message : "unknown"
+        );
         failed += 1;
       }
     })
   );
 
-  return { sent, failed, vapidReady };
+  return { sent, failed, targeted: filtered.length, vapidReady };
 }

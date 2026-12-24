@@ -447,7 +447,7 @@ function FinanceCashbookInner() {
             onClick={() =>
               setFinanceTab(tab.id as "cashbook" | "agency_payouts" | "petrol" | "upi_links")
             }
-            className={`rounded-2xl px-4 py-2 text-xs font-bold transition ${
+            className={`min-h-[38px] rounded-2xl px-3.5 py-2 text-xs font-bold transition ${
               financeTab === tab.id
                 ? "bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white shadow"
                 : "bg-white border border-[#FDE2E7] text-[#6E142C] hover:bg-[#FFF1F3]"
@@ -467,21 +467,21 @@ function FinanceCashbookInner() {
       ) : (
         <>
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 mb-6">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <button
             onClick={() => openCreateModal("income")}
-            className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] px-4 py-2.5 text-sm font-semibold text-white shadow-md hover:opacity-95 transition"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-md hover:opacity-95 transition"
           >
-            <Plus className="h-4 w-4" />
-            Add Income (Received)
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Add Income</span>
           </button>
           <button
             onClick={() => openCreateModal("expense")}
-            className="inline-flex items-center gap-2 rounded-2xl bg-white border border-[#F3C6D0] px-4 py-2.5 text-sm font-semibold text-[#8B1E3F] shadow-sm hover:bg-[#FFF1F3] transition"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-white border border-[#F3C6D0] px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-[#8B1E3F] shadow-sm hover:bg-[#FFF1F3] transition"
           >
-            <Plus className="h-4 w-4" />
-            Add Expense (Spent)
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>Add Expense</span>
           </button>
         </div>
 

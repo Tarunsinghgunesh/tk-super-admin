@@ -551,3 +551,74 @@ ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS loyalty_point_awarde
 ALTER TABLE public.tapserve_ledger ADD COLUMN IF NOT EXISTS loyalty_reward_claimed BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_tapserve_ledger_guest_phone ON public.tapserve_ledger (property_id, guest_phone);
+
+-- ---------------------------------------------------------------------------
+-- 20. Service Role Grants, RLS Policies, Task Timestamps & Push Targeting
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.team_tasks ADD COLUMN IF NOT EXISTS accepted_at TIMESTAMPTZ;
+ALTER TABLE public.team_tasks ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE public.team_tasks ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS member_email TEXT;
+ALTER TABLE public.push_subscriptions ADD COLUMN IF NOT EXISTS member_name TEXT;
+CREATE INDEX IF NOT EXISTS idx_push_subs_member ON public.push_subscriptions (member_email, member_name);
+
+-- Ensure backend service_role always has explicit schema, sequence & table privileges
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT ALL ON TABLE
+  public.app_settings,
+  public.properties,
+  public.tapserve_ledger,
+  public.qr_scans,
+  public.webcraft_clients,
+  public.brandboost_clients,
+  public.invoices,
+  public.agreements,
+  public.inbox_messages,
+  public.team_tasks,
+  public.quick_links,
+  public.push_subscriptions,
+  public.audit_logs,
+  public.cashbook_entries,
+  public.bike_petrol_logs,
+  public.payout_records,
+  public.custom_upi_links,
+  public.review_requests,
+  public.team_agreements
+TO service_role;
+
+ALTER TABLE public.bike_petrol_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payout_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.custom_upi_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.cashbook_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.review_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_agreements ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.bike_petrol_logs, public.payout_records, public.custom_upi_links, public.push_subscriptions, public.cashbook_entries, public.team_tasks, public.review_requests, public.team_agreements FROM anon, authenticated;
+
+DROP POLICY IF EXISTS "service_role_full_access_bike_petrol_logs" ON public.bike_petrol_logs;
+CREATE POLICY "service_role_full_access_bike_petrol_logs" ON public.bike_petrol_logs FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_payout_records" ON public.payout_records;
+CREATE POLICY "service_role_full_access_payout_records" ON public.payout_records FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_custom_upi_links" ON public.custom_upi_links;
+CREATE POLICY "service_role_full_access_custom_upi_links" ON public.custom_upi_links FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_push_subscriptions" ON public.push_subscriptions;
+CREATE POLICY "service_role_full_access_push_subscriptions" ON public.push_subscriptions FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_cashbook_entries" ON public.cashbook_entries;
+CREATE POLICY "service_role_full_access_cashbook_entries" ON public.cashbook_entries FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_team_tasks" ON public.team_tasks;
+CREATE POLICY "service_role_full_access_team_tasks" ON public.team_tasks FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_review_requests" ON public.review_requests;
+CREATE POLICY "service_role_full_access_review_requests" ON public.review_requests FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_full_access_team_agreements" ON public.team_agreements;
+CREATE POLICY "service_role_full_access_team_agreements" ON public.team_agreements FOR ALL TO service_role USING (true) WITH CHECK (true);

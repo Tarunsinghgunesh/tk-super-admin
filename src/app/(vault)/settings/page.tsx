@@ -28,7 +28,8 @@ export default function SettingsPage() {
     refreshData,
     notify,
     pushPermission,
-    enablePushNotifications,
+    pushSubscribed,
+    togglePushNotifications,
   } = useVault();
 
   async function handleToggleMemberAccess(
@@ -580,11 +581,19 @@ export default function SettingsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={enablePushNotifications}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] px-3.5 py-2 text-xs font-bold text-[#6E142C]"
+                  onClick={togglePushNotifications}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors ${
+                    pushSubscribed
+                      ? "bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100"
+                      : "bg-[#8B1E3F] border-[#8B1E3F] text-white hover:bg-[#6E142C]"
+                  }`}
                 >
-                  <BellRing className="h-4 w-4 text-[#8B1E3F]" />
-                  {pushPermission === "granted" ? "Sync Push" : "Enable Push"}
+                  <BellRing className="h-4 w-4" />
+                  {pushSubscribed
+                    ? "Push Alerts ON (Disable)"
+                    : pushPermission === "granted"
+                      ? "Enable Push Alerts"
+                      : "Enable Push Alerts"}
                 </button>
                 <button
                   type="button"

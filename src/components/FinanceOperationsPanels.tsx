@@ -583,14 +583,14 @@ export function BikePetrolLogPanel() {
             Run: <span className="text-sm">{previewTotalKm.toFixed(1)} km</span>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
           <input
             type="text"
             required
             placeholder="Linked Shoot / Client Errand / Bharatpur Visit..."
             value={form.purpose}
             onChange={(e) => setForm((f) => ({ ...f, purpose: e.target.value }))}
-            className="flex-1 min-w-[240px] rounded-xl border border-[#FDE2E7] bg-[#FFF9FA] px-3 py-2 text-xs"
+            className="w-full sm:flex-1 sm:min-w-[220px] rounded-xl border border-[#FDE2E7] bg-[#FFF9FA] px-3 py-2.5 text-xs"
           />
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#5E4A51]">
             <input
@@ -604,8 +604,9 @@ export function BikePetrolLogPanel() {
           <button
             type="submit"
             disabled={saving}
-            className="rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-5 py-2 text-xs font-bold"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-5 py-2.5 text-xs font-bold shadow disabled:opacity-60"
           >
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {saving ? "Saving..." : "Save Petrol Log"}
           </button>
         </div>

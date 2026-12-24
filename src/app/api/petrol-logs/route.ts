@@ -121,7 +121,10 @@ export async function POST(req: Request) {
           );
         }
         if (cashbookRow) {
-          await sb.from("cashbook_entries").insert(cashbookRow);
+          const { error: cbErr } = await sb.from("cashbook_entries").insert(cashbookRow);
+          if (cbErr) {
+            throw new Error(`Petrol log saved, but Cashbook sync failed: ${cbErr.message}`);
+          }
         }
         return data as BikePetrolLog;
       },
