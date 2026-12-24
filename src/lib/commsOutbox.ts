@@ -13,6 +13,29 @@ import {
   FounderSealMeta,
 } from "@/types/vault";
 
+// Unambiguous uppercase alphabet: excludes 0, O, 1, I, L to prevent visual confusion
+const UNAMBIGUOUS_SEAL_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+export function formatIstEmailTimestamp(isoOrDate: string | Date = new Date()): string {
+  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(d.getTime())) return String(isoOrDate);
+  const datePart = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(d);
+  const timePart = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })
+    .format(d)
+    .toUpperCase();
+  return `${datePart}, ${timePart} IST`;
+}
+
 export function buildSessionAuditId(session?: Pick<SessionPayload, "email" | "iat"> | null): string {
   if (!session) return "system";
   return crypto
@@ -24,19 +47,22 @@ export function buildSessionAuditId(session?: Pick<SessionPayload, "email" | "ia
 
 export function buildFounderSealMeta(
   actorName: string,
-  validUntil?: string | null
+  validUntil?: string | null,
+  signedAtIso?: string
 ): FounderSealMeta {
-  const nowIso = new Date().toISOString();
-  const sealHash = crypto
+  const nowIso = signedAtIso || new Date().toISOString();
+  const digest = crypto
     .createHash("sha256")
-    .update(`${actorName}:${nowIso}`)
-    .digest("hex")
-    .slice(0, 8)
-    .toUpperCase();
+    .update(`${actorName}:${nowIso}:${validUntil || ""}`)
+    .digest();
+  let sealCode = "";
+  for (let i = 0; i < 8; i++) {
+    sealCode += UNAMBIGUOUS_SEAL_ALPHABET[digest[i] % UNAMBIGUOUS_SEAL_ALPHABET.length];
+  }
   return {
     signed_by: "Tarun Singh",
     designation: "Founder & CEO, TK Web Solutions",
-    seal_id: `TK-SEAL-${sealHash}`,
+    seal_id: `TK-SEAL-${sealCode}`,
     valid_until: validUntil || null,
     signed_at: nowIso,
   };

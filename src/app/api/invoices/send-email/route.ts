@@ -3,6 +3,7 @@ import { requireVaultRoles } from "@/lib/auth";
 import { buildSessionAuditId, recordCommunicationLog } from "@/lib/commsOutbox";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { sendResendTransactionalEmail } from "@/lib/email";
+import { antiAutolinkHtml, escapeEmailHtml, wrapEmailShell } from "@/lib/emailTemplates";
 import { createInvoiceViewToken } from "@/lib/invoiceToken";
 import { loadServerPdfAssets } from "@/lib/pdfAssetsServer";
 import { generateClientInvoicePdf } from "@/lib/pdfGenerator";
@@ -190,114 +191,135 @@ export async function POST(req: Request) {
     assets
   );
 
-  const html = `
-  <div style="font-family:Segoe UI,Arial,sans-serif;max-width:680px;margin:0 auto;border:1px solid #F3C6D0;border-radius:16px;overflow:hidden;background:#FFFFFF;color:#1F171A;">
-    <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:22px 24px;">
-      <table width="100%" cellspacing="0" cellpadding="0">
-        <tr>
-          <td>
-            <h1 style="margin:0;font-size:20px;letter-spacing:0.02em;">${escapeHtml(s.company_name.toUpperCase())}</h1>
-            <p style="margin:4px 0 0;font-size:12px;color:#FDE2E7;font-style:italic;">"From Dreams.... to Digital Reality."</p>
-          </td>
-          <td style="text-align:right;">
-            <span style="display:inline-block;background:${statusPill.bg};color:#FFFFFF;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:800;">${statusPill.label}</span>
-            <p style="margin:6px 0 0;font-size:13px;font-weight:800;">${escapeHtml(d.invoice_number)}</p>
-          </td>
-        </tr>
-      </table>
-    </div>
+  const html = wrapEmailShell({
+    previewText: `${d.invoice_number} — ${statusPill.label} (${d.business_name})`,
+    settings: s,
+    innerTableRows: `
+      <tr>
+        <td bgcolor="#6B1228" style="background-color:#6B1228;padding:20px 24px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+            <tr>
+              <td valign="middle">
+                <h1 style="margin:0;font-size:18px;letter-spacing:0.4px;color:#FFFFFF;">${antiAutolinkHtml(s.company_name.toUpperCase(), "#FFFFFF")}</h1>
+                <p style="margin:4px 0 0;font-size:11.5px;color:#FDF2F5;font-style:italic;">"From Dreams.... to Digital Reality."</p>
+              </td>
+              <td align="right" valign="middle">
+                <span style="display:inline-block;background-color:${statusPill.bg};color:#FFFFFF;padding:4px 10px;border-radius:999px;font-size:10.5px;font-weight:800;">${escapeEmailHtml(statusPill.label)}</span>
+                <p style="margin:6px 0 0;font-size:12.5px;font-weight:800;color:#FFFFFF;">${antiAutolinkHtml(d.invoice_number, "#FFFFFF")}</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+      <tr>
+        <td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:22px 24px;">
+          <p style="margin:0 0 14px;font-size:13.5px;line-height:1.55;color:#111827;">${greetingHtml}</p>
+          ${customBodyHtml}
 
-    <div style="padding:22px 24px;">
-      <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#1F171A;">${greetingHtml}</p>
-      ${customBodyHtml}
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FDF2F5" style="width:100%;background-color:#FDF2F5;border:1px solid #F3C6D0;border-radius:10px;margin-bottom:16px;">
+            <tr>
+              <td style="padding:12px 14px;font-size:12px;color:#4B5563;line-height:1.6;">
+                <strong style="color:#6B1228;">Business:</strong> ${antiAutolinkHtml(d.business_name, "#111827")} &nbsp;|&nbsp;
+                <strong style="color:#6B1228;">Invoice Date:</strong> ${antiAutolinkHtml(d.invoice_date, "#111827")} &nbsp;|&nbsp;
+                <strong style="color:#6B1228;">Due Date:</strong> ${antiAutolinkHtml(d.due_date, "#111827")}
+                ${latestTx ? `<br /><strong style="color:#6B1228;">Latest Payment:</strong> ${antiAutolinkHtml(latestTx.method, "#111827")} (UTR: <code style="color:#111827;">${escapeEmailHtml(latestTx.utr_ref)}</code>)` : ""}
+              </td>
+            </tr>
+          </table>
 
-      <div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:12px;color:#5E4A51;">
-        <strong style="color:#6E142C;">Business:</strong> ${escapeHtml(d.business_name)} &nbsp;|&nbsp;
-        <strong style="color:#6E142C;">Invoice Date:</strong> ${escapeHtml(d.invoice_date)} &nbsp;|&nbsp;
-        <strong style="color:#6E142C;">Due Date:</strong> ${escapeHtml(d.due_date)}
-        ${latestTx ? `<br/><strong style="color:#6E142C;">Latest Payment:</strong> ${escapeHtml(latestTx.method)} (UTR: <code>${escapeHtml(latestTx.utr_ref)}</code>)` : ""}
-      </div>
+          <div style="background-color:#6B1228;color:#FFFFFF;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:0.6px;border-radius:8px 8px 0 0;">SERVICE DETAILS</div>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:12px;margin-bottom:16px;border:1px solid #F3C6D0;width:100%;">
+            <thead>
+              <tr style="background-color:#FDF2F5;color:#6B1228;text-align:left;">
+                <th style="padding:8px 10px;">#</th>
+                <th style="padding:8px 10px;">SERVICE</th>
+                <th style="padding:8px 10px;">DESCRIPTION</th>
+                <th style="padding:8px 10px;text-align:right;">QTY</th>
+                <th style="padding:8px 10px;text-align:right;">RATE</th>
+                <th style="padding:8px 10px;text-align:right;">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>${itemRowsHtml}</tbody>
+          </table>
 
-      <div style="background:linear-gradient(90deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:0.05em;border-radius:8px 8px 0 0;">SERVICE DETAILS</div>
-      <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:12px;margin-bottom:18px;border:1px solid #F3C6D0;">
-        <thead>
-          <tr style="background:#FFF1F3;color:#6E142C;text-align:left;">
-            <th style="padding:8px 10px;">#</th>
-            <th style="padding:8px 10px;">SERVICE</th>
-            <th style="padding:8px 10px;">DESCRIPTION</th>
-            <th style="padding:8px 10px;text-align:right;">QTY</th>
-            <th style="padding:8px 10px;text-align:right;">UNIT PRICE</th>
-            <th style="padding:8px 10px;text-align:right;">AMOUNT</th>
-          </tr>
-        </thead>
-        <tbody>${itemRowsHtml}</tbody>
-      </table>
+          <div style="background-color:#6B1228;color:#FFFFFF;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:0.6px;border-radius:8px 8px 0 0;">PAYMENT &amp; TRANSACTION HISTORY</div>
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;font-size:12px;margin-bottom:16px;border:1px solid #F3C6D0;width:100%;">
+            <thead>
+              <tr style="background-color:#FDF2F5;color:#6B1228;text-align:left;">
+                <th style="padding:8px 10px;">#</th>
+                <th style="padding:8px 10px;">DATE</th>
+                <th style="padding:8px 10px;">METHOD</th>
+                <th style="padding:8px 10px;">UTR / REF</th>
+                <th style="padding:8px 10px;text-align:right;">RECEIVED</th>
+                <th style="padding:8px 10px;text-align:center;">STATUS</th>
+              </tr>
+            </thead>
+            <tbody>${paymentRowsHtml}</tbody>
+          </table>
 
-      <div style="background:linear-gradient(90deg,#6E142C,#8B1E3F);color:#FFFFFF;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:0.05em;border-radius:8px 8px 0 0;">PAYMENT &amp; TRANSACTION HISTORY</div>
-      <table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:12px;margin-bottom:18px;border:1px solid #F3C6D0;">
-        <thead>
-          <tr style="background:#FFF1F3;color:#6E142C;text-align:left;">
-            <th style="padding:8px 10px;">#</th>
-            <th style="padding:8px 10px;">DATE</th>
-            <th style="padding:8px 10px;">METHOD</th>
-            <th style="padding:8px 10px;">UTR / REF</th>
-            <th style="padding:8px 10px;text-align:right;">RECEIVED</th>
-            <th style="padding:8px 10px;text-align:center;">STATUS</th>
-          </tr>
-        </thead>
-        <tbody>${paymentRowsHtml}</tbody>
-      </table>
+          ${
+            isAdvance
+              ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FDF2F5" style="width:100%;background-color:#FDF2F5;border:1.5px solid #6B1228;border-radius:12px;margin-bottom:14px;">
+                  <tr>
+                    <td valign="top" style="padding:14px 16px;font-size:13px;">
+                      <p style="margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:0.6px;color:#6B1228;text-transform:uppercase;">50% Advance Payment Breakdown</p>
+                      <p style="margin:0 0 6px;color:#4B5563;">Total Project Value: <strong style="color:#111827;">${formatINR(d.total_amount)}</strong></p>
+                      <p style="margin:0 0 6px;color:#6B1228;font-size:14.5px;"><strong>50% Advance Payable Now: ${formatINR(advanceAmount)}</strong></p>
+                      <p style="margin:0 0 10px;color:#4B5563;">Remaining Balance: <strong style="color:#111827;">${formatINR(remainingAfterAdvance)}</strong></p>
+                      <div style="background-color:#FFFFFF;border:1px solid #F3C6D0;border-radius:8px;padding:9px 11px;font-size:12px;color:#111827;">
+                        <strong>UPI ID:</strong> <code style="color:#6B1228;font-weight:800;">${escapeEmailHtml(upiVpa)}</code><br />
+                        <strong>Number:</strong> ${antiAutolinkHtml("9079368240", "#111827")} &nbsp;|&nbsp; <strong>Name:</strong> Tarun Singh
+                      </div>
+                    </td>
+                    <td width="136" align="center" valign="middle" style="padding:14px 14px 14px 4px;">
+                      <img src="${escapeEmailHtml(qrImageUrl)}" alt="Scan to Pay via UPI" width="120" height="120" style="border:1px solid #F3C6D0;border-radius:8px;background:#FFFFFF;padding:4px;display:block;margin:0 auto;" />
+                      <span style="display:block;margin-top:4px;font-size:10px;font-weight:700;color:#6B1228;">Scan &amp; Pay ${formatINR(advanceAmount)}</span>
+                    </td>
+                  </tr>
+                </table>`
+              : `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FDF2F5" style="width:100%;background-color:#FDF2F5;border:1px solid #F3C6D0;border-radius:10px;">
+                  <tr>
+                    <td style="padding:14px 16px;font-size:13px;line-height:1.65;">
+                      <p style="margin:0 0 4px;color:#4B5563;">Original Service Value: <strong style="color:#111827;">${formatINR(d.subtotal)}</strong></p>
+                      <p style="margin:0 0 4px;color:#4B5563;">GST (${d.gst_rate === 0 ? "0% / Exempt" : `${d.gst_rate}%`}): <strong style="color:#111827;">${formatINR(d.gst_amount)}</strong></p>
+                      <p style="margin:0 0 4px;color:#111827;">Total Invoice Value: <strong>${formatINR(d.total_amount)}</strong></p>
+                      <p style="margin:0 0 4px;color:#047857;">Total Paid to Date: <strong>${formatINR(paidToDate)}</strong></p>
+                      <p style="margin:0;color:#6B1228;">Remaining Balance Due: <strong>${formatINR(balanceDue)}</strong></p>
+                    </td>
+                  </tr>
+                </table>`
+          }
 
-      ${
-        isAdvance
-          ? `<div style="background:#FFF1F3;border:1.5px solid #8B1E3F;border-radius:14px;padding:16px;font-size:13px;margin-bottom:14px;">
-              <table width="100%" cellspacing="0" cellpadding="0">
-                <tr>
-                  <td style="vertical-align:top;">
-                    <p style="margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:0.06em;color:#8B1E3F;text-transform:uppercase;">50% Advance Payment Breakdown</p>
-                    <p style="margin:0 0 6px;color:#5E4A51;">Total Project Value: <strong style="color:#1F171A;">${formatINR(d.total_amount)}</strong></p>
-                    <p style="margin:0 0 6px;color:#8B1E3F;font-size:15px;"><strong>50% Advance Payable Now: ${formatINR(advanceAmount)}</strong></p>
-                    <p style="margin:0 0 10px;color:#5E4A51;">Remaining Balance (After Completion): <strong style="color:#1F171A;">${formatINR(remainingAfterAdvance)}</strong></p>
-                    <div style="background:#FFFFFF;border:1px solid #F3C6D0;border-radius:10px;padding:10px 12px;font-size:12px;color:#1F171A;">
-                      <strong>UPI ID:</strong> <code style="color:#8B1E3F;font-weight:800;">${escapeHtml(upiVpa)}</code><br/>
-                      <strong>Number:</strong> 9079368240 &nbsp;|&nbsp; <strong>Name:</strong> Tarun Singh
-                    </div>
-                  </td>
-                  <td style="width:140px;text-align:center;vertical-align:middle;padding-left:12px;">
-                    <img src="${escapeHtml(qrImageUrl)}" alt="Scan to Pay via UPI" width="124" height="124" style="border:1px solid #F3C6D0;border-radius:10px;background:#FFFFFF;padding:4px;display:block;margin:0 auto;" />
-                    <span style="display:block;margin-top:4px;font-size:10px;font-weight:700;color:#6E142C;">Scan &amp; Pay ${formatINR(advanceAmount)}</span>
-                  </td>
-                </tr>
-              </table>
-            </div>`
-          : `<div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:14px 16px;font-size:13px;">
-              <p style="margin:0 0 6px;color:#5E4A51;">Original Service Value: <strong style="color:#1F171A;">${formatINR(d.subtotal)}</strong></p>
-              <p style="margin:0 0 6px;color:#5E4A51;">GST (${d.gst_rate === 0 ? "0% / Exempt" : `${d.gst_rate}%`}): <strong style="color:#1F171A;">${formatINR(d.gst_amount)}</strong></p>
-              <p style="margin:0 0 6px;color:#1F171A;">Total Invoice Value: <strong>${formatINR(d.total_amount)}</strong></p>
-              <p style="margin:0 0 6px;color:#047857;">Total Paid to Date: <strong>${formatINR(paidToDate)}</strong></p>
-              <p style="margin:0;color:#8B1E3F;">Remaining Balance Due: <strong>${formatINR(balanceDue)}</strong></p>
-            </div>`
-      }
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:16px;">
+            <tr>
+              <td>
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td bgcolor="#6B1228" style="background-color:#6B1228;border-radius:9px;">
+                      <a href="${escapeEmailHtml(pdfViewUrl)}" target="_blank" style="display:inline-block;padding:10px 16px;font-size:12px;font-weight:800;color:#FFFFFF;text-decoration:none;border-radius:9px;">View / Download PDF Invoice</a>
+                    </td>
+                    ${
+                      upiAmount > 0
+                        ? `<td width="10">&nbsp;</td>
+                           <td bgcolor="#8B1E3F" style="background-color:#8B1E3F;border-radius:9px;">
+                             <a href="${escapeEmailHtml(upiLink)}" style="display:inline-block;padding:10px 16px;font-size:12px;font-weight:800;color:#FDF2F5;text-decoration:none;border-radius:9px;">Pay ${formatINR(upiAmount)} via UPI</a>
+                           </td>`
+                        : ""
+                    }
+                  </tr>
+                </table>
+              </td>
+            </tr>
+          </table>
 
-      <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:10px;">
-        <a href="${escapeHtml(pdfViewUrl)}" style="display:inline-block;background:#8B1E3F;color:#FFFFFF;padding:10px 16px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:800;">View / Download PDF Invoice</a>
-        ${
-          upiAmount > 0
-            ? `<a href="${escapeHtml(upiLink)}" style="display:inline-block;background:#6E142C;color:#FDE2E7;padding:10px 16px;border-radius:10px;text-decoration:none;font-size:12px;font-weight:800;">Pay ${formatINR(upiAmount)} via UPI (${escapeHtml(upiVpa)})</a>`
-            : ""
-        }
-      </div>
-
-      <p style="margin:14px 0 0;font-size:12px;color:#5E4A51;">
-        Warm regards,<br/>
-        <strong style="color:#6E142C;">${escapeHtml(s.founder_name)}</strong> — Founder, ${escapeHtml(s.company_name)}
-      </p>
-    </div>
-
-    <div style="background:#6E142C;color:#FDE2E7;padding:12px 24px;font-size:11px;text-align:center;">
-      Web: ${escapeHtml(s.company_website)} | Phone: ${escapeHtml(s.company_phone)} | Email: ${escapeHtml(s.company_email)} | Location: Bharatpur, Rajasthan
-    </div>
-  </div>`;
+          <p style="margin:14px 0 0;font-size:12px;color:#4B5563;">
+            Warm regards,<br />
+            <strong style="color:#6B1228;">${antiAutolinkHtml(s.founder_name, "#6B1228")}</strong> &mdash; Founder, ${antiAutolinkHtml(s.company_name, "#4B5563")}
+          </p>
+        </td>
+      </tr>
+    `,
+  });
 
   const plainText = [
     `Namaste ${d.client_name} ji,`,

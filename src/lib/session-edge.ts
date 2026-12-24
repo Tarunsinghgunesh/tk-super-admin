@@ -6,8 +6,29 @@ import { resolveAuthorizedMemberByEmail, type VaultRole } from "./rbac";
  */
 
 export const SESSION_COOKIE_NAME = "tk_vault_session";
-export const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 export const VAULT_SESSION_VERSION = "vault_v2_20261221";
+
+/**
+ * Default OTP-verified session lifetime is 24 hours (86400s),
+ * configurable via OTP_SESSION_TTL_HOURS (1 to 720 hours).
+ */
+export function getSessionTtlSeconds(): number {
+  const raw = Number(process.env.OTP_SESSION_TTL_HOURS ?? "24");
+  const hours = Number.isFinite(raw) && raw >= 1 && raw <= 720 ? raw : 24;
+  return Math.round(hours * 3600);
+}
+
+export const SESSION_TTL_SECONDS = getSessionTtlSeconds();
+
+export function getEffectiveSessionVersion(): string {
+  return process.env.VAULT_SESSION_VERSION?.trim() || VAULT_SESSION_VERSION;
+}
+
+function getSigningKeyMaterial(): string {
+  const ver = getEffectiveSessionVersion();
+  const passcode = (process.env.ADMIN_PASSCODE || "dev-passcode").trim();
+  return `${getSessionSecret()}:${ver}:${passcode}`;
+}
 
 export interface SessionPayload {
   v: string;
@@ -62,7 +83,7 @@ export async function verifySessionTokenEdge(token: string | undefined | null): 
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey(
       "raw",
-      encoder.encode(getSessionSecret()),
+      encoder.encode(getSigningKeyMaterial()),
       { name: "HMAC", hash: "SHA-256" },
       false,
       ["verify"]
@@ -82,7 +103,7 @@ export async function verifySessionTokenEdge(token: string | undefined | null): 
     const payload = JSON.parse(payloadJson) as SessionPayload;
 
     if (
-      payload.v !== VAULT_SESSION_VERSION ||
+      payload.v !== getEffectiveSessionVersion() ||
       !payload.email ||
       !payload.exp ||
       Date.now() >= payload.exp * 1000
@@ -111,7 +132,7 @@ export async function signSessionTokenEdge(payload: SessionPayload): Promise<str
   const payloadB64 = uint8ArrayToBase64Url(encoder.encode(JSON.stringify(payload)));
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(getSessionSecret()),
+    encoder.encode(getSigningKeyMaterial()),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]

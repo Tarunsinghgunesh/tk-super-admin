@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
 import { buildSessionAuditId, recordCommunicationLog } from "@/lib/commsOutbox";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
+import {
+  antiAutolinkHtml,
+  renderBodyRowsTable,
+  wrapEmailShell,
+} from "@/lib/emailTemplates";
 import { loadServerPdfAssets } from "@/lib/pdfAssetsServer";
 import {
   generateClientAgreementPdf,
@@ -11,15 +16,6 @@ import {
 import { getClientIp } from "@/lib/rateLimit";
 import { sanitizeEmail } from "@/lib/sanitize";
 import { sendDocumentPdfEmailSchema } from "@/lib/validation";
-
-function escapeHtml(val: unknown): string {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export async function POST(req: Request) {
   const auth = await requireVaultRoles(
@@ -110,28 +106,42 @@ export async function POST(req: Request) {
   const safeFilename = filename.replace(/[^A-Za-z0-9._-]/g, "_");
   const pdfBase64 = Buffer.from(pdfBytes).toString("base64");
 
-  const html = `
-  <div style="font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:0 auto;border:1px solid #F3C6D0;border-radius:16px;overflow:hidden;background:#FFFFFF;color:#1F171A;">
-    <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:22px 24px;">
-      <p style="margin:0;font-size:18px;font-weight:800;letter-spacing:0.02em;">${escapeHtml(s.company_name.toUpperCase())}</p>
-      <p style="margin:4px 0 0;font-size:12px;color:#FDE2E7;font-style:italic;">"From Dreams.... to Digital Reality."</p>
-    </div>
-    <div style="padding:24px;">
-      <p style="margin:0 0 14px;font-size:15px;font-weight:700;color:#6E142C;">${escapeHtml(d.greeting)}</p>
-      <p style="margin:0 0 18px;font-size:14px;line-height:1.65;color:#1F171A;white-space:pre-line;">${escapeHtml(d.message_body)}</p>
-      <div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:12px 16px;font-size:12px;color:#5E4A51;">
-        <strong style="color:#6E142C;">Attached PDF Document:</strong> <code>${escapeHtml(safeFilename)}</code><br/>
-        <strong style="color:#6E142C;">Reference:</strong> ${escapeHtml(docLabel)}
-      </div>
-      <p style="margin:18px 0 0;font-size:12px;color:#5E4A51;">
-        Warm regards,<br/>
-        <strong style="color:#6E142C;">${escapeHtml(s.founder_name)}</strong> — Founder, ${escapeHtml(s.company_name)}
-      </p>
-    </div>
-    <div style="background:#6E142C;color:#FDE2E7;padding:12px 24px;font-size:11px;text-align:center;">
-      ${escapeHtml(s.company_website)} | ${escapeHtml(s.company_phone)} | ${escapeHtml(s.company_email)} | Bharatpur, Rajasthan
-    </div>
-  </div>`;
+  const html = wrapEmailShell({
+    previewText: `${docNumber} — ${d.greeting}`,
+    settings: s,
+    innerTableRows: `
+      <tr>
+        <td bgcolor="#6B1228" style="background-color:#6B1228;padding:20px 24px;">
+          <p style="margin:0;font-size:16px;font-weight:800;letter-spacing:0.4px;color:#FFFFFF;">
+            ${antiAutolinkHtml(s.company_name.toUpperCase(), "#FFFFFF")}
+          </p>
+          <p style="margin:4px 0 0;font-size:12px;color:#FDF2F5;font-style:italic;">
+            "From Dreams.... to Digital Reality."
+          </p>
+        </td>
+      </tr>
+      <tr>
+        <td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:22px 24px;">
+          <p style="margin:0 0 12px;font-size:14px;font-weight:700;color:#6B1228;">
+            ${antiAutolinkHtml(d.greeting, "#6B1228")}
+          </p>
+          ${renderBodyRowsTable(d.message_body)}
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#FDF2F5" style="width:100%;margin-top:16px;background-color:#FDF2F5;border:1px solid #F3C6D0;border-radius:10px;">
+            <tr>
+              <td style="padding:12px 14px;font-size:12px;color:#4B5563;">
+                <strong style="color:#6B1228;">Attached PDF Document:</strong> ${antiAutolinkHtml(safeFilename, "#111827")}<br />
+                <strong style="color:#6B1228;">Reference:</strong> ${antiAutolinkHtml(docLabel, "#111827")}
+              </td>
+            </tr>
+          </table>
+          <p style="margin:16px 0 0;font-size:12px;color:#4B5563;">
+            Warm regards,<br />
+            <strong style="color:#6B1228;">${antiAutolinkHtml(s.founder_name, "#6B1228")}</strong> &mdash; Founder, ${antiAutolinkHtml(s.company_name, "#4B5563")}
+          </p>
+        </td>
+      </tr>
+    `,
+  });
 
   const fromEmail =
     process.env.EMAIL_FROM?.trim() || "TK Web Solutions <hello@tkwebsolutions.in>";

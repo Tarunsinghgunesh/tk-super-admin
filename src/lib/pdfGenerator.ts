@@ -1,6 +1,12 @@
-import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFFont, PDFImage, PDFPage, RGB, StandardFonts, rgb } from "pdf-lib";
 import { ShareableInvoicePayload } from "@/lib/invoiceToken";
-import { Agreement, AppSettings, Invoice, TeamAgreement } from "@/types/vault";
+import {
+  Agreement,
+  AppSettings,
+  FounderSealMeta,
+  Invoice,
+  TeamAgreement,
+} from "@/types/vault";
 
 export interface PdfBrandAssets {
   signaturePng?: Uint8Array | Buffer | null;
@@ -10,13 +16,15 @@ export interface PdfBrandAssets {
 const A4_WIDTH = 595.28;
 const A4_HEIGHT = 841.89;
 const MARGIN_X = 42;
-const CONTENT_W = A4_WIDTH - MARGIN_X * 2;
+const CONTENT_W = A4_WIDTH - MARGIN_X * 2; // 511.28pt
+const FOOTER_GUARD_Y = 58;
 
-const C_MAROON_DARK = rgb(0.431, 0.078, 0.173); // #6E142C
+const C_MAROON_DARK = rgb(0.42, 0.071, 0.157); // #6B1228
 const C_MAROON = rgb(0.545, 0.118, 0.247); // #8B1E3F
-const C_PINK_BG = rgb(1.0, 0.945, 0.953); // #FFF1F3
+const C_PINK_BG = rgb(0.992, 0.949, 0.961); // #FDF2F5
 const C_PINK_BORDER = rgb(0.953, 0.776, 0.816); // #F3C6D0
-const C_INK = rgb(0.122, 0.09, 0.102); // #1F171A
+const C_PINK_TEXT = rgb(0.992, 0.886, 0.906); // #FDE2E7
+const C_INK = rgb(0.067, 0.094, 0.153); // #111827
 const C_MUTED = rgb(0.369, 0.29, 0.318); // #5E4A51
 const C_WHITE = rgb(1, 1, 1);
 const C_GREEN = rgb(0.016, 0.471, 0.341); // #047857
@@ -29,6 +37,7 @@ export function toPdfSafeText(input: unknown): string {
     .replace(/•/g, "*")
     .replace(/[“”]/g, '"')
     .replace(/[‘’]/g, "'")
+    .replace(/\u200B/g, "")
     .replace(/[^\x20-\x7E\n\r\t]/g, " ")
     .replace(/[ \t]+/g, " ");
 }
@@ -37,7 +46,12 @@ function formatPdfINR(v: number): string {
   return `Rs. ${Math.round(Number(v) || 0).toLocaleString("en-IN")}`;
 }
 
-function wrapParagraph(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
+export function splitTextToSize(
+  text: string,
+  font: PDFFont,
+  size: number,
+  maxWidth: number
+): string[] {
   const safe = toPdfSafeText(text).replace(/\r/g, "");
   const paragraphs = safe.split("\n");
   const lines: string[] = [];
@@ -59,11 +73,10 @@ function wrapParagraph(text: string, font: PDFFont, size: number, maxWidth: numb
         if (font.widthOfTextAtSize(word, size) <= maxWidth) {
           current = word;
         } else {
-          // Hard split long token
           let chunk = "";
           for (const ch of word) {
             if (font.widthOfTextAtSize(chunk + ch, size) > maxWidth) {
-              lines.push(chunk);
+              if (chunk) lines.push(chunk);
               chunk = ch;
             } else {
               chunk += ch;
@@ -106,7 +119,7 @@ class PdfCursor {
   }
 
   ensureSpace(neededHeight: number) {
-    if (this.y - neededHeight >= 56) return;
+    if (this.y - neededHeight >= FOOTER_GUARD_Y) return;
     this.drawPageFooter();
     this.page = this.doc.addPage([A4_WIDTH, A4_HEIGHT]);
     this.y = A4_HEIGHT - 46;
@@ -116,50 +129,142 @@ class PdfCursor {
     const pages = this.doc.getPages();
     const pageNum = pages.length;
     this.page.drawLine({
-      start: { x: MARGIN_X, y: 38 },
-      end: { x: A4_WIDTH - MARGIN_X, y: 38 },
-      thickness: 0.7,
+      start: { x: MARGIN_X, y: 40 },
+      end: { x: A4_WIDTH - MARGIN_X, y: 40 },
+      thickness: 0.75,
       color: C_PINK_BORDER,
     });
-    this.page.drawText(
-      toPdfSafeText(
-        `${this.settings.company_name} | ${this.settings.company_website} | ${this.settings.company_phone} | ${this.settings.company_email}`
-      ),
-      { x: MARGIN_X, y: 24, size: 8, font: this.fontRegular, color: C_MUTED }
+    const footerTxt = toPdfSafeText(
+      `${this.settings.company_name} | ${this.settings.company_website} | ${this.settings.company_phone} | ${this.settings.company_email}`
     );
+    const maxFooterW = CONTENT_W - 64;
+    const footerLines = splitTextToSize(footerTxt, this.fontRegular, 7.5, maxFooterW);
+    this.page.drawText(footerLines[0] || footerTxt, {
+      x: MARGIN_X,
+      y: 26,
+      size: 7.5,
+      font: this.fontRegular,
+      color: C_MUTED,
+    });
     const pgLabel = `Page ${pageNum}`;
     const w = this.fontBold.widthOfTextAtSize(pgLabel, 8);
     this.page.drawText(pgLabel, {
       x: A4_WIDTH - MARGIN_X - w,
-      y: 24,
+      y: 26,
       size: 8,
       font: this.fontBold,
-      color: C_MAROON,
+      color: C_MAROON_DARK,
     });
   }
 
   drawSectionTitle(title: string) {
-    this.ensureSpace(28);
+    this.ensureSpace(32);
     this.page.drawRectangle({
       x: MARGIN_X,
-      y: this.y - 18,
+      y: this.y - 19,
       width: CONTENT_W,
-      height: 18,
-      color: C_MAROON,
+      height: 19,
+      color: C_MAROON_DARK,
     });
     this.page.drawText(toPdfSafeText(title).toUpperCase(), {
       x: MARGIN_X + 10,
-      y: this.y - 13,
-      size: 9,
+      y: this.y - 13.5,
+      size: 8.8,
       font: this.fontBold,
       color: C_WHITE,
     });
-    this.y -= 26;
+    this.y -= 28;
+  }
+
+  drawMetadataBox(
+    rows: Array<[string, string]>,
+    options?: { title?: string; bgColor?: RGB }
+  ) {
+    const padX = 12;
+    const padY = 10;
+    const labelW = 106;
+    const valueW = CONTENT_W - padX * 2 - labelW - 10;
+    const fontSize = 8.8;
+    const lineH = 12.5;
+
+    const measured = rows
+      .filter(([, v]) => Boolean(String(v ?? "").trim()))
+      .map(([k, v]) => {
+        const valLines = splitTextToSize(v, this.fontRegular, fontSize, valueW);
+        const safeLines = valLines.length > 0 ? valLines : [""];
+        return {
+          key: toPdfSafeText(k),
+          lines: safeLines,
+          height: safeLines.length * lineH + 5,
+        };
+      });
+
+    const titleH = options?.title ? 16 : 0;
+    const totalRowsH = measured.reduce((sum, r) => sum + r.height, 0);
+    const boxH = padY * 2 + titleH + totalRowsH;
+
+    this.ensureSpace(boxH + 10);
+
+    const boxTop = this.y;
+    const boxBottom = boxTop - boxH;
+    this.page.drawRectangle({
+      x: MARGIN_X,
+      y: boxBottom,
+      width: CONTENT_W,
+      height: boxH,
+      color: options?.bgColor || C_PINK_BG,
+      borderColor: C_PINK_BORDER,
+      borderWidth: 1,
+    });
+
+    let curY = boxTop - padY - 7;
+    if (options?.title) {
+      this.page.drawText(toPdfSafeText(options.title).toUpperCase(), {
+        x: MARGIN_X + padX,
+        y: curY,
+        size: 8.2,
+        font: this.fontBold,
+        color: C_MAROON_DARK,
+      });
+      curY -= 16;
+    }
+
+    measured.forEach((row, idx) => {
+      this.page.drawText(row.key, {
+        x: MARGIN_X + padX,
+        y: curY,
+        size: fontSize,
+        font: this.fontBold,
+        color: C_MAROON_DARK,
+      });
+      row.lines.forEach((ln, lineIdx) => {
+        if (ln) {
+          this.page.drawText(ln, {
+            x: MARGIN_X + padX + labelW + 10,
+            y: curY - lineIdx * lineH,
+            size: fontSize,
+            font: this.fontRegular,
+            color: C_INK,
+          });
+        }
+      });
+      curY -= row.height;
+      if (idx < measured.length - 1) {
+        this.page.drawLine({
+          start: { x: MARGIN_X + padX, y: curY + 7 },
+          end: { x: A4_WIDTH - MARGIN_X - padX, y: curY + 7 },
+          thickness: 0.4,
+          color: C_PINK_BORDER,
+        });
+      }
+    });
+
+    this.y = boxBottom - 14;
   }
 
   drawParagraphs(text: string, size = 9.5, indent = 0, color = C_INK) {
-    const lines = wrapParagraph(text, this.fontRegular, size, CONTENT_W - indent * 2);
-    const lineH = size + 4.5;
+    const lines = splitTextToSize(text, this.fontRegular, size, CONTENT_W - indent * 2);
+    const lineH = size + 4.8;
     for (const line of lines) {
       this.ensureSpace(lineH + 4);
       if (line) {
@@ -171,15 +276,100 @@ class PdfCursor {
           color,
         });
       }
-      this.y -= line ? lineH : lineH * 0.6;
+      this.y -= line ? lineH : lineH * 0.55;
     }
     this.y -= 4;
   }
 
+  drawNoticeContentLines(text: string, size = 9.8) {
+    const rawLines = toPdfSafeText(text).replace(/\r/g, "").split("\n");
+    const lineH = size + 5;
+
+    for (const raw of rawLines) {
+      const line = raw.trim();
+      if (!line) {
+        this.y -= lineH * 0.55;
+        continue;
+      }
+
+      const numberedMatch = line.match(/^(\d{1,2}\.)\s+(.*)$/);
+      const bulletMatch = line.match(/^(\*|-)\s+(.*)$/);
+
+      if (numberedMatch) {
+        const prefix = numberedMatch[1];
+        const rest = numberedMatch[2];
+        const wrapped = splitTextToSize(rest, this.fontRegular, size, CONTENT_W - 28);
+        for (let i = 0; i < wrapped.length; i++) {
+          this.ensureSpace(lineH + 4);
+          if (i === 0) {
+            this.page.drawText(prefix, {
+              x: MARGIN_X + 4,
+              y: this.y,
+              size,
+              font: this.fontBold,
+              color: C_MAROON_DARK,
+            });
+          }
+          if (wrapped[i]) {
+            this.page.drawText(wrapped[i], {
+              x: MARGIN_X + 26,
+              y: this.y,
+              size,
+              font: this.fontRegular,
+              color: C_INK,
+            });
+          }
+          this.y -= lineH;
+        }
+        this.y -= 2.5;
+      } else if (bulletMatch) {
+        const wrapped = splitTextToSize(bulletMatch[2], this.fontRegular, size, CONTENT_W - 20);
+        for (let i = 0; i < wrapped.length; i++) {
+          this.ensureSpace(lineH + 4);
+          if (i === 0) {
+            this.page.drawText("*", {
+              x: MARGIN_X + 5,
+              y: this.y,
+              size,
+              font: this.fontBold,
+              color: C_MAROON_DARK,
+            });
+          }
+          if (wrapped[i]) {
+            this.page.drawText(wrapped[i], {
+              x: MARGIN_X + 18,
+              y: this.y,
+              size,
+              font: this.fontRegular,
+              color: C_INK,
+            });
+          }
+          this.y -= lineH;
+        }
+        this.y -= 2;
+      } else {
+        const wrapped = splitTextToSize(line, this.fontRegular, size, CONTENT_W - 8);
+        for (const wLine of wrapped) {
+          this.ensureSpace(lineH + 4);
+          this.page.drawText(wLine, {
+            x: MARGIN_X + 4,
+            y: this.y,
+            size,
+            font: this.fontRegular,
+            color: C_INK,
+          });
+          this.y -= lineH;
+        }
+        this.y -= 2;
+      }
+    }
+    this.y -= 6;
+  }
+
   drawBullets(items: string[], size = 9.5) {
-    const lineH = size + 4.5;
+    const lineH = size + 4.8;
     for (const item of items) {
-      const wrapped = wrapParagraph(item, this.fontRegular, size, CONTENT_W - 18);
+      const wrapped = splitTextToSize(item, this.fontRegular, size, CONTENT_W - 20);
       for (let i = 0; i < wrapped.length; i++) {
         this.ensureSpace(lineH + 4);
         if (i === 0) {
@@ -188,7 +378,7 @@ class PdfCursor {
             y: this.y,
             size,
             font: this.fontBold,
-            color: C_MAROON,
+            color: C_MAROON_DARK,
           });
         }
         if (wrapped[i]) {
@@ -238,11 +428,11 @@ async function createBaseCursor(
     }
   }
 
-  // Branded Top Banner
-  const headerH = 82;
+  const headerH = 88;
+  const headerBottom = A4_HEIGHT - 34 - headerH;
   page.drawRectangle({
     x: MARGIN_X,
-    y: A4_HEIGHT - 34 - headerH,
+    y: headerBottom,
     width: CONTENT_W,
     height: headerH,
     color: C_MAROON_DARK,
@@ -250,71 +440,95 @@ async function createBaseCursor(
     borderWidth: 1,
   });
 
-  const logoOffset = logoImg ? 52 : 0;
-  if (logoImg) {
+  const leftPad = 14;
+  const logoDims = logoImg ? logoImg.scaleToFit(40, 40) : null;
+  const logoOffset = logoDims ? logoDims.width + 12 : 0;
+  if (logoImg && logoDims) {
     page.drawImage(logoImg, {
-      x: MARGIN_X + 14,
-      y: A4_HEIGHT - 34 - headerH + 19,
-      width: 42,
-      height: 42,
+      x: MARGIN_X + leftPad,
+      y: headerBottom + (headerH - logoDims.height) / 2,
+      width: logoDims.width,
+      height: logoDims.height,
     });
   }
 
-  page.drawText(toPdfSafeText(settings.company_name.toUpperCase()), {
-    x: MARGIN_X + 14 + logoOffset,
-    y: A4_HEIGHT - 60,
-    size: 15,
+  const leftMaxW = 290 - logoOffset;
+  const compLines = splitTextToSize(settings.company_name.toUpperCase(), fontBold, 14, leftMaxW);
+  page.drawText(compLines[0] || settings.company_name.toUpperCase(), {
+    x: MARGIN_X + leftPad + logoOffset,
+    y: A4_HEIGHT - 58,
+    size: 14,
     font: fontBold,
     color: C_WHITE,
   });
   page.drawText(toPdfSafeText('"From Dreams.... to Digital Reality."'), {
-    x: MARGIN_X + 14 + logoOffset,
-    y: A4_HEIGHT - 76,
-    size: 9,
+    x: MARGIN_X + leftPad + logoOffset,
+    y: A4_HEIGHT - 74,
+    size: 8.8,
     font: fontRegular,
-    color: rgb(0.992, 0.886, 0.906),
+    color: C_PINK_TEXT,
   });
-  page.drawText(toPdfSafeText(`${settings.company_address} | ${settings.company_phone}`), {
-    x: MARGIN_X + 14 + logoOffset,
-    y: A4_HEIGHT - 92,
-    size: 8,
-    font: fontRegular,
-    color: rgb(0.992, 0.886, 0.906),
+  const addrLines = splitTextToSize(
+    `${settings.company_address} | ${settings.company_phone}`,
+    fontRegular,
+    7.8,
+    leftMaxW
+  );
+  addrLines.slice(0, 2).forEach((ln, idx) => {
+    page.drawText(ln, {
+      x: MARGIN_X + leftPad + logoOffset,
+      y: A4_HEIGHT - 89 - idx * 10,
+      size: 7.8,
+      font: fontRegular,
+      color: C_PINK_TEXT,
+    });
   });
 
-  // Right side header
+  // Right side header (strictly capped to 188pt width so zero collision)
+  const rightMaxW = 188;
   const badgeSafe = toPdfSafeText(badgeText);
-  const badgeW = fontBold.widthOfTextAtSize(badgeSafe, 8);
+  const badgeSize = fontBold.widthOfTextAtSize(badgeSafe, 8) <= rightMaxW ? 8 : 7;
+  const badgeW = fontBold.widthOfTextAtSize(badgeSafe, badgeSize);
   page.drawText(badgeSafe, {
     x: A4_WIDTH - MARGIN_X - 14 - badgeW,
-    y: A4_HEIGHT - 56,
-    size: 8,
+    y: A4_HEIGHT - 55,
+    size: badgeSize,
     font: fontBold,
-    color: rgb(0.992, 0.886, 0.906),
+    color: C_PINK_TEXT,
   });
+
   const docSafe = toPdfSafeText(docNumber);
-  const docW = fontMono.widthOfTextAtSize(docSafe, 13);
+  const docSize =
+    fontMono.widthOfTextAtSize(docSafe, 12) <= rightMaxW
+      ? 12
+      : fontMono.widthOfTextAtSize(docSafe, 10) <= rightMaxW
+        ? 10
+        : 8.5;
+  const docW = fontMono.widthOfTextAtSize(docSafe, docSize);
   page.drawText(docSafe, {
     x: A4_WIDTH - MARGIN_X - 14 - docW,
-    y: A4_HEIGHT - 74,
-    size: 13,
+    y: A4_HEIGHT - 73,
+    size: docSize,
     font: fontMono,
     color: C_WHITE,
   });
-  const subSafe = toPdfSafeText(subtitleRight);
-  const subW = fontRegular.widthOfTextAtSize(subSafe, 8.5);
-  page.drawText(subSafe, {
-    x: A4_WIDTH - MARGIN_X - 14 - subW,
-    y: A4_HEIGHT - 90,
-    size: 8.5,
-    font: fontRegular,
-    color: rgb(0.992, 0.886, 0.906),
+
+  const subLines = splitTextToSize(subtitleRight, fontRegular, 8, rightMaxW);
+  subLines.slice(0, 2).forEach((ln, idx) => {
+    const w = fontRegular.widthOfTextAtSize(ln, 8);
+    page.drawText(ln, {
+      x: A4_WIDTH - MARGIN_X - 14 - w,
+      y: A4_HEIGHT - 89 - idx * 10,
+      size: 8,
+      font: fontRegular,
+      color: C_PINK_TEXT,
+    });
   });
 
   const cursor = new PdfCursor(
     doc,
     page,
-    A4_HEIGHT - 34 - headerH - 18,
+    headerBottom - 16,
     fontRegular,
     fontBold,
     fontMono,
@@ -330,136 +544,247 @@ function drawSignatureAndStampBlock(
   rightPartyName: string,
   rightPartySubtitle: string,
   preparedBy?: string,
-  acknowledgedAt?: string | null
+  acknowledgedAt?: string | null,
+  sealMeta?: FounderSealMeta | null,
+  dispatchedAtIst?: string
 ) {
-  cursor.ensureSpace(125);
-  const baseY = cursor.y - 86;
+  // Strict 3-column non-overlapping layout across CONTENT_W (511.28pt):
+  // Left (Founder Sign + Wrapped Udyam/Address): width 204pt -> x: 42..246
+  // Center (Circular Stamp): cx = 297.6pt (radius 27pt -> x: 270.6..324.6, 24pt clear margin each side)
+  // Right (Counterparty / Seal ID): width 204pt -> x: 349..553.28
+  const leftW = 204;
+  const rightW = 204;
+  const leftX = MARGIN_X;
+  const rightEdge = A4_WIDTH - MARGIN_X;
+
+  const sigDims = signatureImg ? signatureImg.scaleToFit(148, 52) : { width: 120, height: 34 };
+  const sigBoxH = Math.max(sigDims.height, 34);
+
+  const entityLines = splitTextToSize(
+    `Founder, ${settings.company_name}`,
+    cursor.fontBold,
+    8.4,
+    leftW
+  );
+  const udyamLines = splitTextToSize(
+    settings.gst_udyam_note || "Sole Proprietorship • Bharatpur, Rajasthan",
+    cursor.fontRegular,
+    7.6,
+    leftW
+  );
+  const addressLines = splitTextToSize(
+    settings.company_address || "Bharatpur, Rajasthan",
+    cursor.fontRegular,
+    7.4,
+    leftW
+  );
+  const preparedLines = preparedBy
+    ? splitTextToSize(`Prepared By: ${preparedBy}`, cursor.fontBold, 7.8, leftW)
+    : [];
+
+  const leftTextH =
+    15 +
+    entityLines.length * 11 +
+    udyamLines.length * 10 +
+    addressLines.length * 10 +
+    preparedLines.length * 11;
+  const leftTotalH = sigBoxH + 10 + leftTextH;
+
+  const rightNameLines = splitTextToSize(rightPartyName, cursor.fontBold, 10, rightW);
+  const rightSubLines = splitTextToSize(rightPartySubtitle, cursor.fontRegular, 8, rightW);
+  const rightMetaLines: Array<{ text: string; font: PDFFont; color: RGB }> = [];
+  if (sealMeta?.seal_id) {
+    splitTextToSize(`Seal ID: ${sealMeta.seal_id}`, cursor.fontMono, 8, rightW).forEach((ln) =>
+      rightMetaLines.push({ text: ln, font: cursor.fontMono, color: C_MAROON_DARK })
+    );
+  }
+  if (dispatchedAtIst) {
+    splitTextToSize(`Issued: ${dispatchedAtIst}`, cursor.fontRegular, 7.6, rightW).forEach((ln) =>
+      rightMetaLines.push({ text: ln, font: cursor.fontRegular, color: C_MUTED })
+    );
+  }
+  if (sealMeta?.valid_until) {
+    splitTextToSize(`Valid Until: ${sealMeta.valid_until}`, cursor.fontBold, 7.8, rightW).forEach(
+      (ln) => rightMetaLines.push({ text: ln, font: cursor.fontBold, color: C_MAROON })
+    );
+  }
+  if (acknowledgedAt) {
+    splitTextToSize(
+      `Accepted: ${acknowledgedAt.slice(0, 10)}`,
+      cursor.fontBold,
+      8,
+      rightW
+    ).forEach((ln) => rightMetaLines.push({ text: ln, font: cursor.fontBold, color: C_GREEN }));
+  }
+
+  const rightTotalH =
+    rightNameLines.length * 13 +
+    rightSubLines.length * 11 +
+    rightMetaLines.length * 11 +
+    12;
+
+  const blockH = Math.max(leftTotalH, rightTotalH, 92) + 18;
+  cursor.ensureSpace(blockH + 8);
 
   cursor.page.drawLine({
-    start: { x: MARGIN_X, y: cursor.y - 6 },
-    end: { x: A4_WIDTH - MARGIN_X, y: cursor.y - 6 },
-    thickness: 0.8,
+    start: { x: MARGIN_X, y: cursor.y - 4 },
+    end: { x: A4_WIDTH - MARGIN_X, y: cursor.y - 4 },
+    thickness: 0.85,
     color: C_PINK_BORDER,
   });
 
-  // Tarun signature image
+  const topY = cursor.y - 16;
+
+  // Left Zone: Signature image preserving exact aspect ratio + wrapped text
   if (signatureImg) {
-    const dims = signatureImg.scaleToFit(115, 38);
     cursor.page.drawImage(signatureImg, {
-      x: MARGIN_X,
-      y: baseY + 34,
-      width: dims.width,
-      height: dims.height,
+      x: leftX,
+      y: topY - sigDims.height,
+      width: sigDims.width,
+      height: sigDims.height,
     });
   } else {
     cursor.page.drawText(toPdfSafeText(settings.founder_name), {
-      x: MARGIN_X,
-      y: baseY + 42,
+      x: leftX,
+      y: topY - 22,
       size: 13,
       font: cursor.fontBold,
       color: C_MAROON_DARK,
     });
   }
 
+  let ly = topY - sigBoxH - 12;
   cursor.page.drawText(toPdfSafeText(settings.founder_name), {
-    x: MARGIN_X,
-    y: baseY + 20,
-    size: 10.5,
+    x: leftX,
+    y: ly,
+    size: 10.2,
     font: cursor.fontBold,
     color: C_MAROON_DARK,
   });
-  cursor.page.drawText(
-    toPdfSafeText(`Founder, ${settings.company_name} (${settings.gst_udyam_note})`),
-    {
-      x: MARGIN_X,
-      y: baseY + 8,
-      size: 8,
+  ly -= 13;
+
+  entityLines.forEach((ln) => {
+    cursor.page.drawText(ln, {
+      x: leftX,
+      y: ly,
+      size: 8.4,
+      font: cursor.fontBold,
+      color: C_INK,
+    });
+    ly -= 11;
+  });
+  udyamLines.forEach((ln) => {
+    cursor.page.drawText(ln, {
+      x: leftX,
+      y: ly,
+      size: 7.6,
       font: cursor.fontRegular,
       color: C_MUTED,
-    }
-  );
-  if (preparedBy) {
-    cursor.page.drawText(toPdfSafeText(`Prepared By: ${preparedBy}`), {
-      x: MARGIN_X,
-      y: baseY - 4,
-      size: 8,
+    });
+    ly -= 10;
+  });
+  addressLines.forEach((ln) => {
+    cursor.page.drawText(ln, {
+      x: leftX,
+      y: ly,
+      size: 7.4,
+      font: cursor.fontRegular,
+      color: C_MUTED,
+    });
+    ly -= 10;
+  });
+  preparedLines.forEach((ln) => {
+    cursor.page.drawText(ln, {
+      x: leftX,
+      y: ly,
+      size: 7.8,
       font: cursor.fontBold,
       color: C_MAROON,
     });
-  }
+    ly -= 11;
+  });
 
-  // TK Web Solutions Vector Stamp
-  const cx = MARGIN_X + 240;
-  const cy = baseY + 34;
+  // Center Zone: Official Circular Vector Seal (clear gap left & right)
+  const cx = MARGIN_X + CONTENT_W / 2;
+  const cy = topY - 42;
   cursor.page.drawCircle({
     x: cx,
     y: cy,
-    size: 28,
-    borderColor: C_MAROON,
+    size: 29,
+    borderColor: C_MAROON_DARK,
     borderWidth: 1.8,
     color: C_PINK_BG,
   });
   cursor.page.drawCircle({
     x: cx,
     y: cy,
-    size: 22,
+    size: 24,
     borderColor: C_MAROON,
     borderWidth: 0.7,
   });
+  const tkW = cursor.fontBold.widthOfTextAtSize("TK", 11);
   cursor.page.drawText("TK", {
-    x: cx - 9,
-    y: cy + 2,
+    x: cx - tkW / 2,
+    y: cy + 5,
     size: 11,
     font: cursor.fontBold,
     color: C_MAROON_DARK,
   });
+  const verW = cursor.fontBold.widthOfTextAtSize("VERIFIED", 5.6);
   cursor.page.drawText("VERIFIED", {
-    x: cx - 15,
-    y: cy - 8,
-    size: 6,
+    x: cx - verW / 2,
+    y: cy - 4.5,
+    size: 5.6,
     font: cursor.fontBold,
     color: C_MAROON,
   });
+  const cityW = cursor.fontBold.widthOfTextAtSize("BHARATPUR", 4.3);
   cursor.page.drawText("BHARATPUR", {
-    x: cx - 16,
-    y: cy - 20,
-    size: 5,
+    x: cx - cityW / 2,
+    y: cy - 13,
+    size: 4.3,
     font: cursor.fontBold,
-    color: C_MAROON,
+    color: C_MAROON_DARK,
   });
 
-  // Counterparty Signature / Acceptance
-  const rName = toPdfSafeText(rightPartyName);
-  const rNameW = cursor.fontBold.widthOfTextAtSize(rName, 10.5);
-  cursor.page.drawText(rName, {
-    x: A4_WIDTH - MARGIN_X - rNameW,
-    y: baseY + 20,
-    size: 10.5,
-    font: cursor.fontBold,
-    color: C_INK,
-  });
-  const rSub = toPdfSafeText(rightPartySubtitle);
-  const rSubW = cursor.fontRegular.widthOfTextAtSize(rSub, 8);
-  cursor.page.drawText(rSub, {
-    x: A4_WIDTH - MARGIN_X - rSubW,
-    y: baseY + 8,
-    size: 8,
-    font: cursor.fontRegular,
-    color: C_MUTED,
-  });
-  if (acknowledgedAt) {
-    const ackTxt = toPdfSafeText(`Accepted: ${acknowledgedAt.slice(0, 10)}`);
-    const ackW = cursor.fontBold.widthOfTextAtSize(ackTxt, 8);
-    cursor.page.drawText(ackTxt, {
-      x: A4_WIDTH - MARGIN_X - ackW,
-      y: baseY - 4,
-      size: 8,
+  // Right Zone: Counterparty / Seal Attribution wrapped within rightW
+  let ry = topY - 6;
+  rightNameLines.forEach((ln) => {
+    const w = cursor.fontBold.widthOfTextAtSize(ln, 10);
+    cursor.page.drawText(ln, {
+      x: rightEdge - w,
+      y: ry,
+      size: 10,
       font: cursor.fontBold,
-      color: C_GREEN,
+      color: C_INK,
     });
-  }
+    ry -= 13;
+  });
+  rightSubLines.forEach((ln) => {
+    const w = cursor.fontRegular.widthOfTextAtSize(ln, 8);
+    cursor.page.drawText(ln, {
+      x: rightEdge - w,
+      y: ry,
+      size: 8,
+      font: cursor.fontRegular,
+      color: C_MUTED,
+    });
+    ry -= 11;
+  });
+  rightMetaLines.forEach((item) => {
+    const sz = item.font === cursor.fontMono ? 8 : 7.6;
+    const w = item.font.widthOfTextAtSize(item.text, sz);
+    cursor.page.drawText(item.text, {
+      x: rightEdge - w,
+      y: ry,
+      size: sz,
+      font: item.font,
+      color: item.color,
+    });
+    ry -= 11;
+  });
 
-  cursor.y = baseY - 18;
+  cursor.y = cursor.y - blockH;
 }
 
 export async function generateTeamAgreementPdf(
@@ -475,33 +800,16 @@ export async function generateTeamAgreementPdf(
     `Effective: ${agr.effective_date} | Status: ${agr.status.toUpperCase()}`
   );
 
-  // Intro box
-  cursor.ensureSpace(74);
-  cursor.page.drawRectangle({
-    x: MARGIN_X,
-    y: cursor.y - 62,
-    width: CONTENT_W,
-    height: 62,
-    color: C_PINK_BG,
-    borderColor: C_PINK_BORDER,
-    borderWidth: 1,
-  });
-  cursor.page.drawText(toPdfSafeText(agr.title), {
-    x: MARGIN_X + 12,
-    y: cursor.y - 18,
-    size: 11.5,
-    font: cursor.fontBold,
-    color: C_MAROON_DARK,
-  });
-  cursor.page.drawText(
-    toPdfSafeText(`Member: ${agr.member_name} (${agr.member_role_label})`),
-    { x: MARGIN_X + 12, y: cursor.y - 34, size: 9.5, font: cursor.fontBold, color: C_INK }
+  cursor.drawMetadataBox(
+    [
+      ["Agreement Title", agr.title],
+      ["Team Member", `${agr.member_name} (${agr.member_role_label})`],
+      ["Official Email", agr.member_email],
+      ["Effective Date", agr.effective_date],
+      ["Entity", settings.company_name],
+    ],
+    { title: "Team Agreement Summary" }
   );
-  cursor.page.drawText(
-    toPdfSafeText(`Official Email: ${agr.member_email} | Entity: ${settings.company_name}`),
-    { x: MARGIN_X + 12, y: cursor.y - 49, size: 8.5, font: cursor.fontRegular, color: C_MUTED }
-  );
-  cursor.y -= 76;
 
   if (agr.payout_notes) {
     cursor.drawSectionTitle("Compensation & Agency-First Payout Policy");
@@ -521,7 +829,7 @@ export async function generateTeamAgreementPdf(
     settings,
     signatureImg,
     agr.member_name,
-    `${agr.member_role_label}`,
+    agr.member_role_label,
     agr.prepared_by || `${settings.founder_name}, Founder & Super Admin`,
     agr.acknowledged_at
   );
@@ -543,34 +851,19 @@ export async function generateClientAgreementPdf(
     `Effective: ${agr.effective_date} | Status: ${agr.status.toUpperCase()}`
   );
 
-  cursor.ensureSpace(72);
-  cursor.page.drawRectangle({
-    x: MARGIN_X,
-    y: cursor.y - 60,
-    width: CONTENT_W,
-    height: 60,
-    color: C_PINK_BG,
-    borderColor: C_PINK_BORDER,
-    borderWidth: 1,
-  });
-  cursor.page.drawText(toPdfSafeText(agr.title), {
-    x: MARGIN_X + 12,
-    y: cursor.y - 18,
-    size: 11.5,
-    font: cursor.fontBold,
-    color: C_MAROON_DARK,
-  });
-  cursor.page.drawText(
-    toPdfSafeText(`Client: ${agr.business_name} (Rep: ${agr.client_name})`),
-    { x: MARGIN_X + 12, y: cursor.y - 34, size: 9.5, font: cursor.fontBold, color: C_INK }
+  cursor.drawMetadataBox(
+    [
+      ["Agreement Title", agr.title],
+      ["Client", `${agr.business_name} (Rep: ${agr.client_name})`],
+      [
+        "Contract Value",
+        agr.contract_value > 0 ? formatPdfINR(agr.contract_value) : "Commission SaaS",
+      ],
+      ["Validity", `${agr.effective_date} -> ${agr.end_date || "Ongoing"}`],
+      ["Contact", [agr.client_phone, agr.client_email].filter(Boolean).join(" | ") || "-"],
+    ],
+    { title: "Service Agreement Summary" }
   );
-  cursor.page.drawText(
-    toPdfSafeText(
-      `Contract Value: ${agr.contract_value > 0 ? formatPdfINR(agr.contract_value) : "Commission SaaS"} | Validity: ${agr.effective_date} -> ${agr.end_date || "Ongoing"}`
-    ),
-    { x: MARGIN_X + 12, y: cursor.y - 49, size: 8.5, font: cursor.fontRegular, color: C_MUTED }
-  );
-  cursor.y -= 74;
 
   cursor.drawSectionTitle("Scope of Deliverables");
   cursor.drawBullets(agr.scope_items, 9.5);
@@ -611,98 +904,34 @@ export async function generateClientInvoicePdf(
     `Date: ${inv.invoice_date} | Due: ${inv.due_date}`
   );
 
-  // Client + Payment Summary Boxes
-  cursor.ensureSpace(78);
-  const boxW = (CONTENT_W - 12) / 2;
-  cursor.page.drawRectangle({
-    x: MARGIN_X,
-    y: cursor.y - 66,
-    width: boxW,
-    height: 66,
-    color: C_PINK_BG,
-    borderColor: C_PINK_BORDER,
-    borderWidth: 1,
-  });
-  cursor.page.drawText("BILL TO", {
-    x: MARGIN_X + 10,
-    y: cursor.y - 14,
-    size: 8,
-    font: cursor.fontBold,
-    color: C_MAROON,
-  });
-  cursor.page.drawText(toPdfSafeText(inv.client_name), {
-    x: MARGIN_X + 10,
-    y: cursor.y - 28,
-    size: 10.5,
-    font: cursor.fontBold,
-    color: C_INK,
-  });
-  cursor.page.drawText(toPdfSafeText(inv.business_name), {
-    x: MARGIN_X + 10,
-    y: cursor.y - 41,
-    size: 8.5,
-    font: cursor.fontRegular,
-    color: C_MUTED,
-  });
-  cursor.page.drawText(
-    toPdfSafeText(`${inv.client_phone || ""} ${inv.client_email ? "| " + inv.client_email : ""}`),
-    { x: MARGIN_X + 10, y: cursor.y - 54, size: 8, font: cursor.fontRegular, color: C_MUTED }
+  cursor.drawMetadataBox(
+    [
+      ["Bill To", `${inv.client_name} (${inv.business_name})`],
+      ["Client Contact", [inv.client_phone, inv.client_email].filter(Boolean).join(" | ") || "-"],
+      ["Total Invoice Value", formatPdfINR(inv.total_amount)],
+      ["Total Paid to Date", formatPdfINR(paid)],
+      ["Remaining Balance Due", formatPdfINR(due)],
+      ["UPI ID", settings.default_upi_vpa],
+    ],
+    { title: `Invoice Summary (${statusLabel})` }
   );
-
-  const rightX = MARGIN_X + boxW + 12;
-  cursor.page.drawRectangle({
-    x: rightX,
-    y: cursor.y - 66,
-    width: boxW,
-    height: 66,
-    color: C_PINK_BG,
-    borderColor: C_PINK_BORDER,
-    borderWidth: 1,
-  });
-  cursor.page.drawText("PAYMENT SUMMARY", {
-    x: rightX + 10,
-    y: cursor.y - 14,
-    size: 8,
-    font: cursor.fontBold,
-    color: C_MAROON,
-  });
-  cursor.page.drawText(toPdfSafeText(`Total: ${formatPdfINR(inv.total_amount)}`), {
-    x: rightX + 10,
-    y: cursor.y - 28,
-    size: 10,
-    font: cursor.fontBold,
-    color: C_INK,
-  });
-  cursor.page.drawText(toPdfSafeText(`Paid: ${formatPdfINR(paid)}`), {
-    x: rightX + 10,
-    y: cursor.y - 41,
-    size: 9,
-    font: cursor.fontBold,
-    color: C_GREEN,
-  });
-  cursor.page.drawText(toPdfSafeText(`Balance Due: ${formatPdfINR(due)}`), {
-    x: rightX + 10,
-    y: cursor.y - 54,
-    size: 9,
-    font: cursor.fontBold,
-    color: C_MAROON,
-  });
-
-  cursor.y -= 82;
 
   cursor.drawSectionTitle("Service Line Items");
   for (let i = 0; i < inv.items.length; i++) {
     const it = inv.items[i];
     const lineTitle = `${i + 1}. ${it.service || it.description} (${it.qty} x ${formatPdfINR(it.rate)}) = ${formatPdfINR(it.amount)}`;
-    cursor.ensureSpace(26);
-    cursor.page.drawText(toPdfSafeText(lineTitle), {
-      x: MARGIN_X + 4,
-      y: cursor.y,
-      size: 9.5,
-      font: cursor.fontBold,
-      color: C_INK,
+    const wrappedTitle = splitTextToSize(lineTitle, cursor.fontBold, 9.5, CONTENT_W - 8);
+    wrappedTitle.forEach((ln) => {
+      cursor.ensureSpace(16);
+      cursor.page.drawText(ln, {
+        x: MARGIN_X + 4,
+        y: cursor.y,
+        size: 9.5,
+        font: cursor.fontBold,
+        color: C_INK,
+      });
+      cursor.y -= 13;
     });
-    cursor.y -= 13;
     if (it.description && it.description !== it.service) {
       cursor.drawParagraphs(it.description, 8.5, 14, C_MUTED);
     }
@@ -714,7 +943,8 @@ export async function generateClientInvoicePdf(
   } else {
     cursor.drawBullets(
       inv.payments.map(
-        (p) => `${p.date} | ${p.method} | UTR: ${p.utr_ref || "-"} | ${formatPdfINR(p.amount)} (${p.status})`
+        (p) =>
+          `${p.date} | ${p.method} | UTR: ${p.utr_ref || "-"} | ${formatPdfINR(p.amount)} (${p.status})`
       ),
       9
     );
@@ -750,40 +980,80 @@ export async function generateNoticeSummaryPdf(
     body: string;
     senderName: string;
     recipientSummary: string;
+    dispatchedAtIst?: string;
     validUntil?: string | null;
     founderSeal: boolean;
     sealId?: string | null;
+    sealMeta?: FounderSealMeta | null;
   },
   settings: AppSettings,
   assets?: PdfBrandAssets
 ): Promise<Uint8Array> {
+  const effectiveSealMeta: FounderSealMeta | null =
+    params.sealMeta ||
+    (params.founderSeal
+      ? {
+          signed_by: settings.founder_name,
+          designation: `Founder & CEO, ${settings.company_name}`,
+          seal_id: params.sealId || "TK-SEAL-VERIFIED",
+          valid_until: params.validUntil || null,
+          signed_at: new Date().toISOString(),
+        }
+      : null);
+
+  const subtitleParts = [
+    `Priority: ${params.priority.toUpperCase()}`,
+    params.validUntil ? `Valid Until: ${params.validUntil}` : "",
+  ].filter(Boolean);
+
   const { cursor, signatureImg } = await createBaseCursor(
     settings,
     assets,
     `TK ${params.category.toUpperCase()}`,
     params.referenceNo,
-    `Priority: ${params.priority.toUpperCase()}${params.validUntil ? ` | Valid Until: ${params.validUntil}` : ""}`
+    subtitleParts.join(" | ")
   );
 
-  cursor.drawSectionTitle(`${params.category} Notice & Dispatch Details`);
-  cursor.drawParagraphs(
-    `Subject: ${params.subject}\nAudience: ${params.audience.replace(/_/g, " ").toUpperCase()}\nPrepared By: ${params.senderName}\nRecipients: ${params.recipientSummary}${params.validUntil ? `\nValid Until: ${params.validUntil}` : ""}`,
-    9.5,
-    4,
-    C_INK
-  );
+  const metadataRows: Array<[string, string]> = [
+    ["Subject", params.subject],
+    ["Category", params.category.toUpperCase()],
+    ["Priority", params.priority.toUpperCase()],
+    ["Audience", params.audience.replace(/_/g, " ").toUpperCase()],
+    ["Prepared By", params.senderName],
+    ["Recipients", params.recipientSummary],
+    ...(params.dispatchedAtIst ? [["Dispatched (IST)", params.dispatchedAtIst] as [string, string]] : []),
+    ...(params.validUntil ? [["Valid Until", params.validUntil] as [string, string]] : []),
+    ...(effectiveSealMeta?.seal_id
+      ? [["Seal ID", effectiveSealMeta.seal_id] as [string, string]]
+      : []),
+  ];
 
-  cursor.drawSectionTitle("Full Notice / Timetable Content");
-  cursor.drawParagraphs(params.body, 10, 4, C_INK);
+  cursor.drawMetadataBox(metadataRows, {
+    title: `${params.category} Metadata & Attribution`,
+  });
 
-  if (params.founderSeal) {
+  cursor.drawSectionTitle("Official Schedule / Notice Details");
+  cursor.drawNoticeContentLines(params.body, 9.8);
+
+  if (params.founderSeal && effectiveSealMeta) {
+    const recipientList = params.recipientSummary
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const sealHeading =
+      recipientList.length > 1
+        ? "Authorized Team & Recipients"
+        : recipientList[0] || "Authorized Recipient";
     drawSignatureAndStampBlock(
       cursor,
       settings,
       signatureImg,
-      params.recipientSummary.split(",")[0] || "Recipient",
-      `Verified Seal: ${params.sealId || "TK-SEAL-OFFICIAL"}`,
-      `${params.senderName} | Founder Seal Applied`
+      sealHeading,
+      `Audience: ${params.audience.replace(/_/g, " ")}`,
+      params.senderName,
+      null,
+      effectiveSealMeta,
+      params.dispatchedAtIst
     );
   }
 

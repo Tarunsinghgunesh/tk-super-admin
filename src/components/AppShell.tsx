@@ -407,6 +407,16 @@ export function AppShell({
                 )}
               </div>
 
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Lock & Sign Out"
+                aria-label="Lock & Sign Out"
+                className="rounded-xl p-2 bg-[#FFF1F3] border border-[#FDE2E7] text-[#8B1E3F] hover:bg-[#8B1E3F] hover:text-white transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+
               {session.role !== "media" && (
                 <button
                   onClick={() => setAiOpen(true)}

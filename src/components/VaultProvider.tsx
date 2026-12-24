@@ -241,9 +241,28 @@ export function VaultProvider({
       }
     }
     refreshData();
+
+    const handleResumeSync = () => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        refreshData();
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleResumeSync);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("pageshow", handleResumeSync);
+    }
+
     return () => {
       if (installHandler) {
         window.removeEventListener("beforeinstallprompt", installHandler);
+      }
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleResumeSync);
+      }
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pageshow", handleResumeSync);
       }
     };
   }, [refreshData, notify]);

@@ -4,25 +4,18 @@ import { requireFounderSession } from "@/lib/auth";
 import {
   buildSessionAuditId,
   filterCommunicationLogsForSession,
+  formatIstEmailTimestamp,
   recordCommunicationLog,
   updateCommunicationLog,
 } from "@/lib/commsOutbox";
 import { loadVaultSnapshot, recordAuditLog } from "@/lib/db";
 import { sendResendTransactionalEmail } from "@/lib/email";
+import { buildNoticeEmailHtml, buildNoticeEmailText } from "@/lib/emailTemplates";
 import { dispatchWebPushNotifications } from "@/lib/push";
 import { getClientIp } from "@/lib/rateLimit";
 import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
 import { logExternalOutboxSchema, retryOutboxSchema } from "@/lib/validation";
 import { CommunicationLog } from "@/types/vault";
-
-function escapeHtml(val: unknown): string {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export async function GET(req: Request) {
   try {
@@ -186,18 +179,31 @@ export async function PATCH(req: Request) {
       .filter((e): e is string => Boolean(e));
 
     if ((existing.channel === "email" || existing.channel === "multi") && emailTargets.length > 0) {
+      const origin = (new URL(req.url).origin || "https://vault.tkwebsolutions.in").replace(/\/$/, "");
+      const deepLink = existing.deep_link || `/comms?notice=${encodeURIComponent(existing.id)}`;
+      const retryPayload = {
+        referenceNo: `TK-${existing.category.toUpperCase()}-${existing.id.slice(0, 6).toUpperCase()}`,
+        category: existing.category,
+        priority: existing.priority,
+        audience: existing.audience,
+        subject: existing.subject,
+        body: existing.full_message,
+        preparedBy: `${existing.sender_name} (${existing.sender_role})`,
+        recipientSummary: existing.recipient_summary,
+        dispatchedAtIst: formatIstEmailTimestamp(existing.sent_at || existing.created_at),
+        validUntil: existing.valid_until,
+        founderSeal: existing.founder_seal,
+        sealMeta: existing.founder_seal_meta,
+        ctaUrl: `${origin}${deepLink}`,
+        ctaLabel: "Open Full Notice in Vault",
+        attachmentFilename: existing.attachment_filename,
+      };
       const mailRes = await sendResendTransactionalEmail({
         to: emailTargets,
         subject: existing.subject,
-        text: existing.full_message,
-        html: `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #F3C6D0;border-radius:14px;overflow:hidden;background:#fff;color:#1F171A;">
-          <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#fff;padding:18px 22px;">
-            <p style="margin:0;font-size:11px;text-transform:uppercase;color:#FDE2E7;">TK Web Solutions • ${escapeHtml(existing.category.toUpperCase())}</p>
-            <h2 style="margin:6px 0 0;font-size:17px;">${escapeHtml(existing.subject)}</h2>
-          </div>
-          <div style="padding:20px 22px;font-size:13px;line-height:1.65;white-space:pre-line;">${escapeHtml(existing.full_message)}</div>
-        </div>`,
-        category: "alerts",
+        text: buildNoticeEmailText(retryPayload, db.settings),
+        html: buildNoticeEmailHtml(retryPayload, db.settings),
+        category: existing.audience === "client_shareable" ? "general" : "alerts",
       });
       if (mailRes.ok) {
         emailCount = emailTargets.length;

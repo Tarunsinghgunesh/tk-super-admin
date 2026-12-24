@@ -4,10 +4,12 @@ import { requireVaultRoles } from "@/lib/auth";
 import {
   buildFounderSealMeta,
   buildSessionAuditId,
+  formatIstEmailTimestamp,
   recordCommunicationLog,
 } from "@/lib/commsOutbox";
 import { loadVaultSnapshot, recordAuditLog } from "@/lib/db";
 import { sendResendTransactionalEmail } from "@/lib/email";
+import { buildNoticeEmailHtml, buildNoticeEmailText } from "@/lib/emailTemplates";
 import { normalizeIndianWhatsAppPhone } from "@/lib/messaging";
 import { loadServerPdfAssets } from "@/lib/pdfAssetsServer";
 import { generateNoticeSummaryPdf } from "@/lib/pdfGenerator";
@@ -16,15 +18,6 @@ import { getClientIp } from "@/lib/rateLimit";
 import { normalizeDateToIso, sanitizeText } from "@/lib/sanitize";
 import { createBroadcastSchema } from "@/lib/validation";
 import { CommsChannel, CommunicationRecipient } from "@/types/vault";
-
-function escapeHtml(val: unknown): string {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export async function POST(req: Request) {
   try {
@@ -50,14 +43,19 @@ export async function POST(req: Request) {
     }
 
     const d = parsed.data;
+    const nowIso = new Date().toISOString();
+    const dispatchedAtIst = formatIstEmailTimestamp(nowIso);
     const validUntilIso = d.valid_until ? normalizeDateToIso(d.valid_until, 0, true) : null;
     const sealMeta = d.founder_seal
-      ? buildFounderSealMeta(auth.session.name, validUntilIso)
+      ? buildFounderSealMeta(auth.session.name, validUntilIso, nowIso)
       : null;
 
     const logId = crypto.randomUUID();
+    const referenceNo = `TK-${d.category.toUpperCase()}-${logId.slice(0, 6).toUpperCase()}`;
+    const preparedBy = `${auth.session.name} (${auth.session.designation})`;
+    const recipientSummary = d.recipients.map((r) => r.name).join(", ");
     const deepLink = `/comms?notice=${encodeURIComponent(logId)}`;
-    const origin = new URL(req.url).origin;
+    const origin = (new URL(req.url).origin || "https://vault.tkwebsolutions.in").replace(/\/$/, "");
     const db = await loadVaultSnapshot();
     const cleanSubject = sanitizeText(d.subject, 220);
     const cleanBody = sanitizeText(d.full_message, 6000);
@@ -87,22 +85,24 @@ export async function POST(req: Request) {
       const assets = await loadServerPdfAssets();
       const pdfBytes = await generateNoticeSummaryPdf(
         {
-          referenceNo: `TK-${d.category.toUpperCase()}-${logId.slice(0, 6).toUpperCase()}`,
+          referenceNo,
           category: d.category,
           priority: d.priority,
           audience: d.audience,
           subject: cleanSubject,
           body: cleanBody,
-          senderName: `${auth.session.name} (${auth.session.designation})`,
-          recipientSummary: d.recipients.map((r) => r.name).join(", "),
+          senderName: preparedBy,
+          recipientSummary,
+          dispatchedAtIst,
           validUntil: validUntilIso,
           founderSeal: d.founder_seal,
           sealId: sealMeta?.seal_id,
+          sealMeta,
         },
         db.settings,
         assets
       );
-      attachmentFilename = `TK-${d.category.toUpperCase()}-${logId.slice(0, 6).toUpperCase()}.pdf`;
+      attachmentFilename = `${referenceNo}.pdf`;
       pdfBase64 = Buffer.from(pdfBytes).toString("base64");
     }
 
@@ -115,54 +115,25 @@ export async function POST(req: Request) {
     let emailError: string | undefined;
 
     if (wantEmail && emailRecipients.length > 0) {
-      const sealFooterHtml = sealMeta
-        ? `<div style="margin-top:16px;padding:12px 14px;border:1px dashed #8B1E3F;border-radius:10px;background:#FFF1F3;font-size:12px;">
-            <strong style="color:#6E142C;">Founder Seal &amp; Signature</strong><br/>
-            <span>Signed by <strong>${escapeHtml(sealMeta.signed_by)}</strong> (${escapeHtml(sealMeta.designation)})</span><br/>
-            <span style="font-family:monospace;color:#8B1E3F;">Seal ID: ${escapeHtml(sealMeta.seal_id)}</span>
-          </div>`
-        : "";
-
-      const sealText = sealMeta
-        ? `\n\n-- Founder Seal & Signature --\n${sealMeta.signed_by} (${sealMeta.designation})\nSeal ID: ${sealMeta.seal_id}`
-        : "";
-
-      const plainText = [
-        `[${d.category.toUpperCase()} • Priority: ${d.priority.toUpperCase()}]`,
-        cleanSubject,
-        validUntilIso ? `Valid Until: ${validUntilIso}` : "",
-        ``,
-        cleanBody,
-        sealText,
-        ``,
-        `Open in Vault: ${origin}${deepLink}`,
-        `— ${auth.session.name}, TK Web Solutions`,
-      ]
-        .filter((l) => l !== "")
-        .join("\n");
-
-      const html = `
-      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:620px;margin:0 auto;border:1px solid #F3C6D0;border-radius:16px;overflow:hidden;background:#FFFFFF;color:#1F171A;">
-        <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:20px 24px;">
-          <p style="margin:0;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#FDE2E7;">
-            TK Web Solutions • ${escapeHtml(d.category.toUpperCase())} (${escapeHtml(d.priority.toUpperCase())})
-          </p>
-          <h2 style="margin:6px 0 0;font-size:18px;">${escapeHtml(cleanSubject)}</h2>
-        </div>
-        <div style="padding:22px 24px;font-size:14px;line-height:1.65;">
-          ${validUntilIso ? `<p style="margin:0 0 12px;font-size:12px;color:#8B1E3F;font-weight:700;">Valid Until: ${escapeHtml(validUntilIso)}</p>` : ""}
-          <div style="white-space:pre-line;color:#1F171A;">${escapeHtml(cleanBody)}</div>
-          ${sealFooterHtml}
-          <div style="margin-top:18px;">
-            <a href="${escapeHtml(`${origin}${deepLink}`)}" style="display:inline-block;background:#8B1E3F;color:#FFFFFF;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:10px;font-size:12px;">
-              Open Full Notice in Vault →
-            </a>
-          </div>
-        </div>
-        <div style="background:#6E142C;color:#FDE2E7;padding:10px 24px;font-size:11px;text-align:center;">
-          ${escapeHtml(db.settings.company_name)} • ${escapeHtml(db.settings.company_website)}
-        </div>
-      </div>`;
+      const emailPayload = {
+        referenceNo,
+        category: d.category,
+        priority: d.priority,
+        audience: d.audience,
+        subject: cleanSubject,
+        body: cleanBody,
+        preparedBy,
+        recipientSummary,
+        dispatchedAtIst,
+        validUntil: validUntilIso,
+        founderSeal: d.founder_seal,
+        sealMeta,
+        ctaUrl: `${origin}${deepLink}`,
+        ctaLabel: "Open Full Notice in Vault",
+        attachmentFilename,
+      };
+      const plainText = buildNoticeEmailText(emailPayload, db.settings);
+      const html = buildNoticeEmailHtml(emailPayload, db.settings);
 
       const mailRes = await sendResendTransactionalEmail({
         to: emailRecipients,
@@ -284,6 +255,7 @@ export async function POST(req: Request) {
       deep_link: deepLink,
       source_type: "broadcast",
       source_id: logId,
+      sent_at: nowIso,
     });
 
     await recordAuditLog({

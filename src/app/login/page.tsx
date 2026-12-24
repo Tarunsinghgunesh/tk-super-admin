@@ -34,10 +34,49 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      if (new URLSearchParams(window.location.search).get("blocked") === "1") {
+      const params = new URLSearchParams(window.location.search);
+      const isBlocked = params.get("blocked") === "1";
+      const nextParam = params.get("next") || "/";
+      const safeNext =
+        nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
+
+      if (isBlocked) {
         setError(
           "Your Vault access is currently disabled or temporarily OTP-locked. Contact Founder (Tarun Singh)."
         );
+      } else {
+        const checkExistingSession = async () => {
+          try {
+            const res = await fetch("/api/auth/session", { cache: "no-store" });
+            if (res.ok) {
+              router.replace(safeNext);
+            }
+          } catch {
+            // Stay on login if offline/unauthenticated
+          }
+        };
+        checkExistingSession();
+
+        const onResume = () => {
+          if (document.visibilityState === "visible") {
+            checkExistingSession();
+          }
+        };
+        document.addEventListener("visibilitychange", onResume);
+        window.addEventListener("pageshow", onResume);
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+        }
+        const handler = (e: Event) => {
+          e.preventDefault();
+          setInstallEvent(e as BeforeInstallPromptEvent);
+        };
+        window.addEventListener("beforeinstallprompt", handler);
+        return () => {
+          document.removeEventListener("visibilitychange", onResume);
+          window.removeEventListener("pageshow", onResume);
+          window.removeEventListener("beforeinstallprompt", handler);
+        };
       }
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("/sw.js").catch(() => undefined);
@@ -49,7 +88,7 @@ export default function LoginPage() {
     };
     window.addEventListener("beforeinstallprompt", handler);
     return () => window.removeEventListener("beforeinstallprompt", handler);
-  }, []);
+  }, [router]);
 
   async function parseResponsePayload(
     res: Response
@@ -128,7 +167,13 @@ export default function LoginPage() {
       if (!res.ok) {
         setError(json.error || `Authentication failed (HTTP ${res.status}).`);
       } else {
-        router.push("/");
+        const nextParam =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("next") || "/"
+            : "/";
+        const safeNext =
+          nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
+        router.replace(safeNext);
         router.refresh();
       }
     } catch (err) {

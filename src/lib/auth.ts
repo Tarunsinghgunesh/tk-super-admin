@@ -9,10 +9,10 @@ import {
 } from "./rbac";
 import {
   SESSION_COOKIE_NAME,
-  SESSION_TTL_SECONDS,
   SessionPayload,
-  VAULT_SESSION_VERSION,
+  getEffectiveSessionVersion,
   getSessionSecret,
+  getSessionTtlSeconds,
   signSessionTokenEdge,
   verifySessionTokenEdge,
 } from "./session-edge";
@@ -174,14 +174,15 @@ export function verifyEmailOtpChallenge(
 
 export async function createTeamSessionToken(member: TeamMemberProfile, emailUsed: string): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
+  const ttlSeconds = getSessionTtlSeconds();
   const payload: SessionPayload = {
-    v: VAULT_SESSION_VERSION,
+    v: getEffectiveSessionVersion(),
     email: emailUsed.trim().toLowerCase(),
     name: member.name,
     role: member.role,
     designation: member.designation,
     iat: now,
-    exp: now + SESSION_TTL_SECONDS,
+    exp: now + ttlSeconds,
   };
   return signSessionTokenEdge(payload);
 }
@@ -198,12 +199,14 @@ export function isSecureRequest(req: Request): boolean {
 
 export function attachSessionCookie(res: NextResponse, token: string, req: Request): void {
   const secure = process.env.NODE_ENV === "production" ? true : isSecureRequest(req);
+  const ttlSeconds = getSessionTtlSeconds();
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: "strict",
+    sameSite: "lax",
     secure,
     path: "/",
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge: ttlSeconds,
+    expires: new Date(Date.now() + ttlSeconds * 1000),
   });
 }
 
@@ -211,10 +214,11 @@ export function clearSessionCookie(res: NextResponse, req: Request): void {
   const secure = process.env.NODE_ENV === "production" ? true : isSecureRequest(req);
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
-    sameSite: "strict",
+    sameSite: "lax",
     secure,
     path: "/",
     maxAge: 0,
+    expires: new Date(0),
   });
 }
 

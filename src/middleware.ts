@@ -66,7 +66,27 @@ async function checkEdgeAccessEnabled(email: string, role: string): Promise<bool
 }
 
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, searchParams } = request.nextUrl;
+
+  if (pathname === "/login") {
+    if (searchParams.get("blocked") !== "1") {
+      const existingToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+      const existingSession = await verifySessionTokenEdge(existingToken);
+      if (existingSession) {
+        const stillEnabled = await checkEdgeAccessEnabled(
+          existingSession.email,
+          existingSession.role
+        );
+        if (stillEnabled) {
+          const nextParam = searchParams.get("next") || "/";
+          const safeNext =
+            nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
+          return attachNoIndex(NextResponse.redirect(new URL(safeNext, request.url)));
+        }
+      }
+    }
+    return attachNoIndex(NextResponse.next());
+  }
 
   if (
     PUBLIC_PATHS.includes(pathname) ||
