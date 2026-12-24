@@ -823,6 +823,7 @@ export function createInitialSeed(): VaultDatabase {
     payout_records: [],
     custom_upi_links: [],
     team_agreements: [],
+    leave_requests: [],
     push_subscriptions: [],
     cashbook_entries: [],
     audit_logs: [

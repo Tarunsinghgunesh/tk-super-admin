@@ -474,6 +474,30 @@ export interface CommunicationLog {
   created_at: string;
 }
 
+export type LeaveType = "casual" | "sick" | "emergency" | "half_day";
+export type LeaveNoticeType = "advance" | "same_day_uninformed";
+export type LeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export interface LeaveRequest {
+  id: string;
+  member_email: string;
+  member_name: string;
+  member_role: VaultRole;
+  leave_type: LeaveType;
+  start_date: string;
+  end_date: string;
+  total_days: number;
+  reason: string;
+  handover_to: string | null;
+  handover_notes: string | null;
+  notice_type: LeaveNoticeType;
+  status: LeaveStatus;
+  approver_note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
 export interface VaultDatabase {
   settings: AppSettings;
   properties: Property[];
@@ -491,6 +515,7 @@ export interface VaultDatabase {
   custom_upi_links: CustomUpiPaymentLink[];
   review_requests: ReviewRequestRecord[];
   communication_logs?: CommunicationLog[];
+  leave_requests?: LeaveRequest[];
   quick_links: QuickLink[];
   push_subscriptions: PushSubscriptionRecord[];
   audit_logs: AuditLog[];

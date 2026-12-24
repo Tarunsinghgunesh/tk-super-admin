@@ -14,6 +14,7 @@ import {
   CustomUpiPaymentLink,
   InboxMessage,
   Invoice,
+  LeaveRequest,
   Property,
   PushSubscriptionRecord,
   QrScanEvent,
@@ -166,6 +167,9 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     communication_logs: Array.isArray(rawDb.communication_logs)
       ? rawDb.communication_logs
       : [],
+    leave_requests: Array.isArray(rawDb.leave_requests)
+      ? rawDb.leave_requests
+      : [],
     quick_links: rawDb.quick_links ?? seed.quick_links,
     push_subscriptions: rawDb.push_subscriptions ?? seed.push_subscriptions,
     cashbook_entries: Array.isArray(rawDb.cashbook_entries)
@@ -242,6 +246,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     upiLinksRes,
     reviewsRes,
     commsRes,
+    leavesRes,
     linksRes,
     pushRes,
     cashbookRes,
@@ -263,6 +268,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     sb.from("custom_upi_links").select("*").order("created_at", { ascending: false }),
     sb.from("review_requests").select("*").order("sent_at", { ascending: false }).limit(200),
     sb.from("communication_logs").select("*").order("created_at", { ascending: false }).limit(400),
+    sb.from("leave_requests").select("*").order("created_at", { ascending: false }).limit(300),
     sb.from("quick_links").select("*").order("created_at", { ascending: false }),
     sb.from("push_subscriptions").select("*").order("created_at", { ascending: false }),
     sb.from("cashbook_entries").select("*").order("entry_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -287,6 +293,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     custom_upi_links: upiLinksRes.error ? [] : ((upiLinksRes.data as CustomUpiPaymentLink[]) || []),
     review_requests: reviewsRes.error ? [] : ((reviewsRes.data as ReviewRequestRecord[]) || []),
     communication_logs: commsRes.error ? [] : ((commsRes.data as CommunicationLog[]) || []),
+    leave_requests: leavesRes.error ? [] : ((leavesRes.data as LeaveRequest[]) || []),
     quick_links: (linksRes.data as QuickLink[]) || [],
     push_subscriptions: (pushRes.data as PushSubscriptionRecord[]) || [],
     cashbook_entries: cashbookRes.error ? [] : ((cashbookRes.data as CashbookEntry[]) || []),

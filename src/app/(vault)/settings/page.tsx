@@ -30,6 +30,7 @@ export default function SettingsPage() {
     pushPermission,
     pushSubscribed,
     togglePushNotifications,
+    testPushNotification,
   } = useVault();
 
   async function handleToggleMemberAccess(
@@ -146,24 +147,7 @@ export default function SettingsPage() {
   }
 
   async function handleTestPush() {
-    const res = await fetch("/api/push/send", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: `${form.company_name} Alert Test`,
-        body: "Web Push + Alert Chime pipeline verified on your device.",
-        url: "/settings",
-      }),
-    });
-    const json = await res.json();
-    playAlertChime(true, form.alert_tone);
-    if (res.ok) {
-      notify(
-        "Push Test Dispatched",
-        `Sent to ${json.sent} device(s) • Subscriptions: ${json.subscriptions}`,
-        "info"
-      );
-    }
+    await testPushNotification(false);
   }
 
   const integrationCards = data
@@ -602,6 +586,16 @@ export default function SettingsPage() {
                 >
                   Test Push
                 </button>
+              </div>
+              <div className="lg:col-span-12 rounded-xl bg-white/90 border border-[#F3C6D0] px-3.5 py-2.5 text-[11px] text-[#5E4A51] flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-[#6E142C]">Device Status:</strong> Permission:{" "}
+                  <strong className="uppercase">{pushPermission}</strong> •{" "}
+                  {pushSubscribed ? "Subscribed & synced" : "Not subscribed on this device"}
+                </span>
+                <span>
+                  Tip: If alerts don&apos;t arrive on Android/iOS, allow site notifications, install as PWA, and set Battery mode to Unrestricted.
+                </span>
               </div>
             </div>
 

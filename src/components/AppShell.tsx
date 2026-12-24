@@ -70,6 +70,7 @@ export function AppShell({
     latestPushAlert,
     dismissPushAlert,
     togglePushNotifications,
+    testPushNotification,
     canInstallPwa,
     promptInstallPwa,
   } = useVault();
@@ -96,7 +97,11 @@ export function AppShell({
   const pendingApprovalCount = (data?.team_tasks || []).filter(
     (t) => t.needs_approval && !t.approved_at
   ).length;
-  const alertTotal = unreadInboxCount + pendingApprovalCount;
+  const pendingLeaveCount =
+    session.role === "super_admin"
+      ? (data?.leave_requests || []).filter((l) => l.status === "pending").length
+      : 0;
+  const alertTotal = unreadInboxCount + pendingApprovalCount + pendingLeaveCount;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -167,7 +172,7 @@ export function AppShell({
               item.href === "/inbox"
                 ? unreadInboxCount
                 : item.href === "/team"
-                  ? pendingApprovalCount
+                  ? pendingApprovalCount + pendingLeaveCount
                   : 0;
 
             return (
@@ -312,9 +317,11 @@ export function AppShell({
                 onClick={togglePushNotifications}
                 disabled={pushPermission === "unsupported"}
                 title={
-                  pushSubscribed
-                    ? "Push Alerts Active (Click to Pause)"
-                    : "Enable Push Alerts on this device"
+                  pushPermission === "denied"
+                    ? "Blocked in browser settings — allow notifications for this site"
+                    : pushSubscribed
+                      ? "Push Alerts Active (Click to Pause)"
+                      : "Enable Push Alerts on this device"
                 }
                 className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-2 border text-[11px] font-bold transition-colors disabled:opacity-50 ${
                   pushSubscribed
@@ -328,6 +335,17 @@ export function AppShell({
                   {pushSubscribed ? "Push Alerts ON" : "Enable Push Alerts"}
                 </span>
               </button>
+
+              {pushSubscribed && (
+                <button
+                  type="button"
+                  onClick={() => testPushNotification(true)}
+                  title="Send a test Web Push alert to this device"
+                  className="hidden sm:inline-flex items-center gap-1 rounded-xl px-2.5 py-2 border border-[#F3C6D0] bg-white hover:bg-[#FFF1F3] text-[11px] font-bold text-[#8B1E3F] transition-colors"
+                >
+                  <span>Test Push</span>
+                </button>
+              )}
 
               <div className="relative">
                 <button
@@ -346,19 +364,54 @@ export function AppShell({
                   <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white shadow-2xl border border-[#FDE2E7] p-4 z-50">
                     <div className="flex items-center justify-between gap-2 mb-2.5">
                       <p className="text-xs font-bold text-[#6E142C]">Command Alerts</p>
-                      <button
-                        type="button"
-                        onClick={togglePushNotifications}
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors ${
-                          pushSubscribed
-                            ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                            : "text-white bg-[#8B1E3F] hover:bg-[#6E142C]"
-                        }`}
-                      >
-                        {pushSubscribed ? "Push ON (Turn OFF)" : "Enable Push Alerts"}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {pushSubscribed && (
+                          <button
+                            type="button"
+                            onClick={() => testPushNotification(true)}
+                            className="text-[11px] font-bold px-2 py-1 rounded-lg border border-[#F3C6D0] text-[#8B1E3F] hover:bg-[#FFF1F3]"
+                          >
+                            Test Push
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={togglePushNotifications}
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-lg transition-colors ${
+                            pushSubscribed
+                              ? "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                              : "text-white bg-[#8B1E3F] hover:bg-[#6E142C]"
+                          }`}
+                        >
+                          {pushSubscribed ? "Push ON (Turn OFF)" : "Enable Push Alerts"}
+                        </button>
+                      </div>
                     </div>
+                    {pushPermission === "denied" && (
+                      <p className="mb-2 rounded-xl bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[10px] font-semibold text-rose-800">
+                        Browser notifications blocked. Enable Notifications in Chrome/Safari Site Settings and disable Battery Saver restriction for reliable background alerts.
+                      </p>
+                    )}
                     <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {session.role === "super_admin" &&
+                        (data?.leave_requests || [])
+                          .filter((l) => l.status === "pending")
+                          .slice(0, 3)
+                          .map((lv) => (
+                            <Link
+                              key={`leave-${lv.id}`}
+                              href={`/team?tab=leaves&leave=${lv.id}`}
+                              onClick={() => setNotifOpen(false)}
+                              className="block rounded-xl bg-[#FFF1F3] border border-[#F3C6D0] p-2.5 hover:bg-[#FDE2E7]/70"
+                            >
+                              <p className="text-xs font-bold text-[#6E142C] truncate">
+                                Leave Request: {lv.member_name} ({lv.total_days}d)
+                              </p>
+                              <p className="text-[11px] text-[#5E4A51] truncate">
+                                {lv.start_date} to {lv.end_date} • {lv.reason}
+                              </p>
+                            </Link>
+                          ))}
                       {(data?.team_tasks || [])
                         .filter(
                           (t) =>

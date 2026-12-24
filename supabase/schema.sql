@@ -667,3 +667,37 @@ GRANT ALL ON TABLE public.communication_logs TO service_role;
 
 DROP POLICY IF EXISTS "service_role_full_access_communication_logs" ON public.communication_logs;
 CREATE POLICY "service_role_full_access_communication_logs" ON public.communication_logs FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+-- ---------------------------------------------------------------------------
+-- 22. Team Leave Requests & Approvals Workflow
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.leave_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  member_email TEXT NOT NULL,
+  member_name TEXT NOT NULL,
+  member_role TEXT NOT NULL,
+  leave_type TEXT NOT NULL CHECK (leave_type IN ('casual', 'sick', 'emergency', 'half_day')),
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  total_days NUMERIC(5, 1) NOT NULL DEFAULT 1.0 CHECK (total_days > 0),
+  reason TEXT NOT NULL,
+  handover_to TEXT,
+  handover_notes TEXT,
+  notice_type TEXT NOT NULL DEFAULT 'advance' CHECK (notice_type IN ('advance', 'same_day_uninformed')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+  approver_note TEXT,
+  decided_by TEXT,
+  decided_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (end_date >= start_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_leave_requests_member ON public.leave_requests (member_email, start_date DESC);
+CREATE INDEX IF NOT EXISTS idx_leave_requests_status ON public.leave_requests (status, created_at DESC);
+
+ALTER TABLE public.leave_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.leave_requests FROM anon, authenticated;
+GRANT ALL ON TABLE public.leave_requests TO service_role;
+
+DROP POLICY IF EXISTS "service_role_full_access_leave_requests" ON public.leave_requests;
+CREATE POLICY "service_role_full_access_leave_requests" ON public.leave_requests FOR ALL TO service_role USING (true) WITH CHECK (true);

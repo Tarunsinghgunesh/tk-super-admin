@@ -71,6 +71,7 @@ interface VaultContextValue {
   dismissPushAlert: () => void;
   enablePushNotifications: () => Promise<boolean>;
   togglePushNotifications: () => Promise<boolean>;
+  testPushNotification: (targetSelf?: boolean) => Promise<void>;
   canInstallPwa: boolean;
   promptInstallPwa: () => Promise<void>;
   refreshData: () => Promise<void>;
@@ -211,8 +212,21 @@ export function VaultProvider({
         navigator.serviceWorker
           .register("/sw.js")
           .then((reg) => reg.pushManager?.getSubscription())
-          .then((sub) => {
-            if (sub) setPushSubscribed(true);
+          .then(async (sub) => {
+            if (sub) {
+              setPushSubscribed(true);
+              const jsonSub = sub.toJSON();
+              if (jsonSub.endpoint && jsonSub.keys?.p256dh && jsonSub.keys?.auth) {
+                fetch("/api/push/subscribe", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    endpoint: jsonSub.endpoint,
+                    keys: jsonSub.keys,
+                  }),
+                }).catch(() => undefined);
+              }
+            }
           })
           .catch(() => undefined);
         navigator.serviceWorker.addEventListener("message", (event) => {
@@ -368,6 +382,92 @@ export function VaultProvider({
     }
   }, [enablePushNotifications, notify, pushSubscribed, refreshData]);
 
+  const testPushNotification = useCallback(
+    async (targetSelf = true) => {
+      if (pushPermission === "denied") {
+        notify(
+          "Browser Notifications Blocked",
+          "Allow notifications for vault.tkwebsolutions.in in browser site settings, then click Enable Push Alerts.",
+          "error"
+        );
+        return;
+      }
+      if (!pushSubscribed) {
+        const ok = await enablePushNotifications();
+        if (!ok) return;
+      }
+      try {
+        const res = await fetch("/api/push/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: "TK Vault Live Push Test",
+            body: "Push + Service Worker + Sound alert verified for your device.",
+            url: "/team?tab=leaves",
+            tag: "tk-vault-test",
+            target_self: targetSelf,
+          }),
+        });
+        const json = (await res.json()) as {
+          sent?: number;
+          failed?: number;
+          expired_removed?: number;
+          targeted?: number;
+          no_subscriptions?: boolean;
+          vapidReady?: boolean;
+          vapidMismatch?: boolean;
+          error?: string;
+        };
+        if (!res.ok) {
+          notify("Push Test Failed", json.error || "Could not send test push.", "error");
+          return;
+        }
+        if (json.vapidMismatch) {
+          notify(
+            "VAPID Key Mismatch Detected",
+            "NEXT_PUBLIC_VAPID_PUBLIC_KEY and VAPID_PUBLIC_KEY differ on the server. Align both keys.",
+            "error"
+          );
+          return;
+        }
+        if (!json.vapidReady) {
+          notify(
+            "VAPID Not Configured",
+            "Add NEXT_PUBLIC_VAPID_PUBLIC_KEY & VAPID_PRIVATE_KEY in environment.",
+            "error"
+          );
+          return;
+        }
+        if (json.no_subscriptions || (json.targeted || 0) === 0) {
+          notify(
+            "No Active Subscription Saved",
+            "Click 'Enable Push Alerts' to register this browser first.",
+            "error"
+          );
+          return;
+        }
+        playAlertChime(true);
+        notify(
+          (json.sent || 0) > 0 ? "Push Alert Delivered" : "Push Delivery Issue",
+          `Sent: ${json.sent || 0}/${json.targeted || 0} • Failed: ${json.failed || 0}${
+            (json.expired_removed || 0) > 0
+              ? ` • Cleaned ${json.expired_removed} expired endpoint(s)`
+              : ""
+          }`,
+          (json.sent || 0) > 0 ? "success" : "error",
+          true
+        );
+      } catch (err) {
+        notify(
+          "Network Error",
+          err instanceof Error ? err.message : "Could not reach /api/push/send",
+          "error"
+        );
+      }
+    },
+    [enablePushNotifications, notify, pushPermission, pushSubscribed]
+  );
+
   const permissions = data?.permissions || getRolePermissions(sessionState.role);
 
   return (
@@ -388,6 +488,7 @@ export function VaultProvider({
         dismissPushAlert: () => setLatestPushAlert(null),
         enablePushNotifications,
         togglePushNotifications,
+        testPushNotification,
         canInstallPwa: Boolean(installEvent),
         promptInstallPwa,
         refreshData,

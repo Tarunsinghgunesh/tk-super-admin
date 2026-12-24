@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import {
   BellRing,
+  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
+  FileText,
   IndianRupee,
   Loader2,
   Lock,
@@ -16,6 +19,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TeamAgreementsSection } from "@/components/TeamAgreementsSection";
+import { TeamLeavesSection } from "@/components/TeamLeavesSection";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
 import { TEAM_ROSTER } from "@/lib/rbac";
@@ -52,9 +56,27 @@ const PRIORITY_COLORS: Record<TaskPriority, string> = {
   low: "bg-slate-100 text-slate-600",
 };
 
-export default function TeamApprovalsPage() {
+function TeamApprovalsInner() {
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const leaveParam = searchParams.get("leave");
+
   const { data, session, permissions, loading, refreshData, notify } = useVault();
+  const [activeTab, setActiveTab] = useState<"board" | "leaves" | "agreements">("board");
   const [memberFilter, setMemberFilter] = useState<"all" | TeamMember>("all");
+
+  useEffect(() => {
+    if (tabParam === "leaves") {
+      setActiveTab("leaves");
+    } else if (tabParam === "agreements") {
+      setActiveTab("agreements");
+    }
+  }, [tabParam]);
+
+  const pendingLeavesCount = useMemo(
+    () => (data?.leave_requests || []).filter((l) => l.status === "pending").length,
+    [data?.leave_requests]
+  );
   const [statusFilter, setStatusFilter] = useState<"all" | TaskWorkflowStatus>("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [creatingTask, setCreatingTask] = useState(false);
@@ -351,7 +373,64 @@ export default function TeamApprovalsPage() {
               </div>
             )}
 
-          {/* Filter Bar */}
+          {/* Workspace Tabs: Work Board | Leaves & Approvals | Agreements */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#FDE2E7] pb-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab("board")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold border transition-colors ${
+                activeTab === "board"
+                  ? "bg-[#8B1E3F] text-white border-[#8B1E3F] shadow-2xs"
+                  : "bg-white text-[#6E142C] border-[#FDE2E7] hover:bg-[#FFF1F3]"
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Work Board ({filteredTasks.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("leaves")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold border transition-colors ${
+                activeTab === "leaves"
+                  ? "bg-[#8B1E3F] text-white border-[#8B1E3F] shadow-2xs"
+                  : "bg-white text-[#6E142C] border-[#FDE2E7] hover:bg-[#FFF1F3]"
+              }`}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>Leaves &amp; Approvals</span>
+              {pendingLeavesCount > 0 && (
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                    activeTab === "leaves"
+                      ? "bg-white text-[#8B1E3F]"
+                      : "bg-[#8B1E3F] text-white"
+                  }`}
+                >
+                  {pendingLeavesCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("agreements")}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold border transition-colors ${
+                activeTab === "agreements"
+                  ? "bg-[#8B1E3F] text-white border-[#8B1E3F] shadow-2xs"
+                  : "bg-white text-[#6E142C] border-[#FDE2E7] hover:bg-[#FFF1F3]"
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span>Agreements</span>
+            </button>
+          </div>
+
+          {activeTab === "leaves" ? (
+            <TeamLeavesSection initialLeaveId={leaveParam} />
+          ) : activeTab === "agreements" ? (
+            <TeamAgreementsSection mode="member_dashboard" />
+          ) : (
+            <>
+              {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {session.role !== "media" && (
@@ -632,8 +711,8 @@ export default function TeamApprovalsPage() {
               </div>
             )}
           </div>
-
-          <TeamAgreementsSection mode="member_dashboard" />
+            </>
+          )}
         </div>
       )}
 
@@ -770,5 +849,19 @@ export default function TeamApprovalsPage() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+export default function TeamApprovalsPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell title="Team & Live Work Board" subtitle="Loading team workspace...">
+          <div className="glass-card rounded-2xl h-64 animate-pulse" />
+        </AppShell>
+      }
+    >
+      <TeamApprovalsInner />
+    </Suspense>
   );
 }

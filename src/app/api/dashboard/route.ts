@@ -20,6 +20,16 @@ export async function GET() {
     session
   );
 
+  if (session.role !== "super_admin") {
+    scopedSnapshot.leave_requests = (snapshot.leave_requests || []).filter(
+      (lv) =>
+        lv.member_email.toLowerCase() === session.email.toLowerCase() ||
+        lv.member_name.toLowerCase() === session.name.toLowerCase()
+    );
+  } else {
+    scopedSnapshot.leave_requests = snapshot.leave_requests || [];
+  }
+
   // Explicit Dispatch Gate for Team Member Agreements:
   // Non-super-admin roles ONLY see agreements explicitly dispatched ("sent" or "acknowledged") to THEM.
   if (session.role !== "super_admin") {

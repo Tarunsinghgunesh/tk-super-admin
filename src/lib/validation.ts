@@ -614,3 +614,31 @@ export const logExternalOutboxSchema = z.object({
 export const retryOutboxSchema = z.object({
   id: z.string().min(1, "Outbox log ID is required"),
 });
+
+export const createLeaveRequestSchema = z.object({
+  leave_type: z.enum(["casual", "sick", "emergency", "half_day"]).default("casual"),
+  start_date: z.string().trim().min(8, "Start date is required").max(30),
+  end_date: z.string().trim().min(8, "End date is required").max(30),
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Please explain the clear reason for leave (min 5 characters)")
+    .max(1500),
+  handover_to: z.string().max(120).optional().nullable(),
+  handover_notes: z.string().max(1000).optional().nullable(),
+});
+
+export const updateLeaveDecisionSchema = z
+  .object({
+    action: z.enum(["approve", "reject", "cancel"]),
+    approver_note: z.string().max(800).optional().nullable(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.action === "reject" && (!val.approver_note || val.approver_note.trim().length < 3)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Rejection reason / approver note is required (min 3 characters).",
+        path: ["approver_note"],
+      });
+    }
+  });
