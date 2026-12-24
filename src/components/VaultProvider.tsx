@@ -43,6 +43,18 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+export interface PushAlertPayload {
+  title: string;
+  body: string;
+  excerpt?: string;
+  priority?: string;
+  category?: string;
+  sender?: string;
+  deepLink?: string;
+  logId?: string;
+  receivedAt: string;
+}
+
 interface VaultContextValue {
   data: VaultPayload | null;
   session: VaultSessionInfo;
@@ -55,6 +67,8 @@ interface VaultContextValue {
   toggleMute: () => void;
   pushPermission: NotificationPermission | "unsupported";
   pushSubscribed: boolean;
+  latestPushAlert: PushAlertPayload | null;
+  dismissPushAlert: () => void;
   enablePushNotifications: () => Promise<boolean>;
   togglePushNotifications: () => Promise<boolean>;
   canInstallPwa: boolean;
@@ -104,6 +118,7 @@ export function VaultProvider({
     "default"
   );
   const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [latestPushAlert, setLatestPushAlert] = useState<PushAlertPayload | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const prevUnreadRef = useRef<number | null>(null);
   const prevLedgerLenRef = useRef<number | null>(null);
@@ -203,9 +218,20 @@ export function VaultProvider({
         navigator.serviceWorker.addEventListener("message", (event) => {
           if (event.data?.type === "TK_PUSH_ALERT") {
             const payload = event.data.payload || {};
+            setLatestPushAlert({
+              title: payload.title || "TK Alert",
+              body: payload.body || "New notification received",
+              excerpt: payload.excerpt || undefined,
+              priority: payload.priority || "normal",
+              category: payload.category || "update",
+              sender: payload.sender || undefined,
+              deepLink: payload.deepLink || (payload.logId ? `/comms?notice=${payload.logId}` : "/comms"),
+              logId: payload.logId || undefined,
+              receivedAt: new Date().toISOString(),
+            });
             notify(
               payload.title || "TK Alert",
-              payload.body || "New notification received",
+              payload.excerpt || payload.body || "New notification received",
               "info",
               true
             );
@@ -339,6 +365,8 @@ export function VaultProvider({
         toggleMute,
         pushPermission,
         pushSubscribed,
+        latestPushAlert,
+        dismissPushAlert: () => setLatestPushAlert(null),
         enablePushNotifications,
         togglePushNotifications,
         canInstallPwa: Boolean(installEvent),

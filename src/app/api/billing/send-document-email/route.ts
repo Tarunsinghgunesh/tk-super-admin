@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
+import { buildSessionAuditId, recordCommunicationLog } from "@/lib/commsOutbox";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { loadServerPdfAssets } from "@/lib/pdfAssetsServer";
 import {
@@ -175,6 +176,34 @@ export async function POST(req: Request) {
   }
 
   const nowIso = new Date().toISOString();
+  await recordCommunicationLog({
+    sender_name: auth.session.name,
+    sender_role: auth.session.role,
+    sender_email: auth.session.email,
+    sender_session_id: buildSessionAuditId(auth.session),
+    recipients: [
+      {
+        name: docLabel,
+        email: toEmail,
+        status: "sent",
+        detail: `Resend ID: ${resendJson.id || "ok"}`,
+      },
+    ],
+    channel: "email",
+    category: "update",
+    priority: "normal",
+    audience: d.doc_type === "team_agreement" ? "internal_team" : "client_shareable",
+    subject: d.subject,
+    full_message: `${d.greeting}\n\n${d.message_body}`,
+    attachment_filename: safeFilename,
+    delivery_status: "sent",
+    provider_ref: resendJson.id || null,
+    deep_link: d.doc_type === "team_agreement" ? "/team" : "/billing",
+    source_type: d.doc_type,
+    source_id: d.doc_id,
+    sent_at: nowIso,
+  });
+
   await mutateLocalOrSupabase(
     async (sb) => {
       const table =

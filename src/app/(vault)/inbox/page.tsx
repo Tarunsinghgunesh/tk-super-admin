@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Inbox, Mail, MessageCircle, Plus, Star, Webhook } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, Inbox, Mail, MailCheck, MessageCircle, Plus, Star, Webhook } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useVault } from "@/components/VaultProvider";
 import { formatIstRelativeAndExact } from "@/lib/istTime";
@@ -146,13 +147,22 @@ export default function UnifiedInboxPage() {
                 </button>
               ))}
             </div>
-            <button
-              onClick={() => setAddModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
-            >
-              <Plus className="h-4 w-4" />
-              Log / Test Webhook Lead
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/comms"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#F3C6D0] hover:bg-[#FFF1F3] text-[#6E142C] px-3.5 py-2 text-xs font-bold"
+              >
+                <MailCheck className="h-3.5 w-3.5 text-[#8B1E3F]" />
+                Outbox &amp; Founder Mail
+              </Link>
+              <button
+                onClick={() => setAddModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#8B1E3F] to-[#6E142C] text-white px-4 py-2 text-xs font-bold shadow"
+              >
+                <Plus className="h-4 w-4" />
+                Log / Test Webhook Lead
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

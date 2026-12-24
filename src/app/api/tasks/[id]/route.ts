@@ -235,6 +235,7 @@ export async function PATCH(
         event: "accepted",
         actorName: name,
         appOrigin: origin,
+        actorSession: auth.session,
       }).catch(() => undefined);
     } else if (
       d.workflow_action === "complete" ||
@@ -254,6 +255,7 @@ export async function PATCH(
         event: "completed",
         actorName: name,
         appOrigin: origin,
+        actorSession: auth.session,
       }).catch(() => undefined);
     } else {
       await recordAuditLog({
@@ -272,6 +274,7 @@ export async function PATCH(
         assignedBy: name,
         isReassignment: true,
         appOrigin: origin,
+        actorSession: auth.session,
       }).catch(() => undefined);
     }
 

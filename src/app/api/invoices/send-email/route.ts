@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
+import { buildSessionAuditId, recordCommunicationLog } from "@/lib/commsOutbox";
 import { loadVaultSnapshot, mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import { sendResendTransactionalEmail } from "@/lib/email";
 import { createInvoiceViewToken } from "@/lib/invoiceToken";
@@ -338,6 +339,38 @@ export async function POST(req: Request) {
   const resendJson = { id: resendResult.id || undefined };
 
   const nowIso = new Date().toISOString();
+  const attachmentName = `${sanitizeText(d.invoice_number, 60).replace(/[^A-Za-z0-9._-]/g, "_")}.pdf`;
+
+  await recordCommunicationLog({
+    sender_name: auth.session.name,
+    sender_role: auth.session.role,
+    sender_email: auth.session.email,
+    sender_session_id: buildSessionAuditId(auth.session),
+    recipients: [
+      {
+        name: d.client_name,
+        role: d.business_name,
+        email: toEmail,
+        phone: d.client_phone || null,
+        status: "sent",
+        detail: `Resend ID: ${resendJson.id || "ok"}`,
+      },
+    ],
+    channel: "email",
+    category: isAdvance ? "offer" : "update",
+    priority: isAdvance || d.reminder_only ? "high" : "normal",
+    audience: "client_shareable",
+    subject,
+    full_message: plainText,
+    attachment_filename: attachmentName,
+    delivery_status: "sent",
+    provider_ref: resendJson.id || null,
+    deep_link: "/billing",
+    source_type: "invoice",
+    source_id: d.invoice_id || d.invoice_number,
+    sent_at: nowIso,
+  });
+
   await mutateLocalOrSupabase(
     async (sb) => {
       if (d.invoice_id) {

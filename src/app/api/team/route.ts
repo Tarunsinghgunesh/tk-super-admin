@@ -75,6 +75,7 @@ export async function POST(req: Request) {
       assignedBy: auth.session.name,
       isReassignment: false,
       appOrigin: origin,
+      actorSession: auth.session,
     }).catch(() => ({
       emailSent: false,
       emailRecipient: null,
@@ -281,6 +282,7 @@ export async function PATCH(req: Request) {
         assignedBy: name,
         isReassignment: true,
         appOrigin: origin,
+        actorSession: auth.session,
       }).catch(() => undefined);
     }
 
@@ -294,6 +296,7 @@ export async function PATCH(req: Request) {
         event: "completed",
         actorName: name,
         appOrigin: origin,
+        actorSession: auth.session,
       }).catch(() => undefined);
     } else if (d.workflow_action === "accept") {
       await notifySuperAdminTaskEvent({
@@ -301,6 +304,7 @@ export async function PATCH(req: Request) {
         event: "accepted",
         actorName: name,
         appOrigin: origin,
+        actorSession: auth.session,
       }).catch(() => undefined);
     }
 

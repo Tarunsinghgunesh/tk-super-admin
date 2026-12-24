@@ -182,7 +182,7 @@ export function getRolePermissions(role: VaultRole): RolePermissions {
 }
 
 export function canAccessRoute(role: VaultRole, pathname: string): boolean {
-  if (pathname === "/" || pathname === "/team") return true;
+  if (pathname === "/" || pathname === "/team" || pathname.startsWith("/comms")) return true;
   if (role === "super_admin") return true;
   if (role === "manager") {
     return (

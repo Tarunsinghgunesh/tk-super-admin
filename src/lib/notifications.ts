@@ -1,8 +1,15 @@
+import crypto from "crypto";
+import { buildSessionAuditId, recordCommunicationLog } from "./commsOutbox";
 import { loadVaultSnapshot } from "./db";
 import { sendResendTransactionalEmail } from "./email";
 import { dispatchWebPushNotifications } from "./push";
 import { TEAM_ROSTER } from "./rbac";
-import { TeamTask } from "@/types/vault";
+import { SessionPayload } from "./session-edge";
+import {
+  CommsPriority,
+  CommunicationRecipient,
+  TeamTask,
+} from "@/types/vault";
 
 function escapeHtml(val: unknown): string {
   return String(val ?? "")
@@ -24,43 +31,51 @@ export interface DispatchTaskNotificationSummary {
   emailRecipient: string | null;
   pushSent: number;
   pushTargeted: number;
+  logId: string;
 }
 
 export async function notifyTaskAssignment(params: {
   task: TeamTask;
   assignedBy: string;
+  actorSession?: Pick<SessionPayload, "name" | "role" | "email" | "iat"> | null;
   isReassignment?: boolean;
   appOrigin?: string;
 }): Promise<DispatchTaskNotificationSummary> {
-  const { task, assignedBy, isReassignment = false, appOrigin } = params;
+  const { task, assignedBy, actorSession, isReassignment = false, appOrigin } = params;
   const member = findRosterMemberByName(task.assignee);
   const recipientEmail = member?.primaryEmail || null;
   const origin = (appOrigin || "https://vault.tkwebsolutions.in").replace(/\/$/, "");
+  const logId = crypto.randomUUID();
+  const deepLink = `/comms?notice=${encodeURIComponent(logId)}`;
   const boardUrl = `${origin}/team`;
+  const priority = (task.priority || "normal") as CommsPriority;
+
+  const label = isReassignment ? "Task Reassigned" : "New Task Assigned";
+  const subject = `[TK Vault] ${label}: ${task.title} (${priority.toUpperCase()})`;
+  const plainText = [
+    `Namaste ${task.assignee},`,
+    ``,
+    `${assignedBy} ${isReassignment ? "reassigned a task to you" : "assigned a new task to you"} in TK Super Admin Vault:`,
+    ``,
+    `Task: ${task.title}`,
+    `Vertical: ${task.vertical.toUpperCase()}`,
+    `Priority: ${priority.toUpperCase()}`,
+    `Due Date: ${task.due_date}`,
+    task.description ? `Details: ${task.description}` : ``,
+    ``,
+    `Open your Team & Work Board to click "Accept Task" and track progress:`,
+    boardUrl,
+    ``,
+    `— TK Web Solutions Vault OS`,
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n");
 
   let emailSent = false;
-  if (recipientEmail) {
-    const label = isReassignment ? "Task Reassigned" : "New Task Assigned";
-    const subject = `[TK Vault] ${label}: ${task.title} (${(task.priority || "normal").toUpperCase()})`;
-    const plainText = [
-      `Namaste ${task.assignee},`,
-      ``,
-      `${assignedBy} ${isReassignment ? "reassigned a task to you" : "assigned a new task to you"} in TK Super Admin Vault:`,
-      ``,
-      `Task: ${task.title}`,
-      `Vertical: ${task.vertical.toUpperCase()}`,
-      `Priority: ${(task.priority || "normal").toUpperCase()}`,
-      `Due Date: ${task.due_date}`,
-      task.description ? `Details: ${task.description}` : ``,
-      ``,
-      `Open your Team & Work Board to click "Accept Task" and track progress:`,
-      boardUrl,
-      ``,
-      `— TK Web Solutions Vault OS`,
-    ]
-      .filter((line) => line !== undefined)
-      .join("\n");
+  let emailRef: string | null = null;
+  let emailErrMsg: string | undefined;
 
+  if (recipientEmail) {
     const html = `
     <div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;border:1px solid #F3C6D0;border-radius:16px;overflow:hidden;background:#FFFFFF;color:#1F171A;">
       <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:20px 24px;">
@@ -74,7 +89,7 @@ export async function notifyTaskAssignment(params: {
         </p>
         <div style="background:#FFF1F3;border:1px solid #F3C6D0;border-radius:12px;padding:14px 16px;font-size:13px;margin-bottom:16px;">
           <p style="margin:0 0 6px;"><strong style="color:#6E142C;">Title:</strong> ${escapeHtml(task.title)}</p>
-          <p style="margin:0 0 6px;"><strong style="color:#6E142C;">Vertical:</strong> ${escapeHtml(task.vertical.toUpperCase())} &nbsp;|&nbsp; <strong style="color:#6E142C;">Priority:</strong> ${escapeHtml((task.priority || "normal").toUpperCase())}</p>
+          <p style="margin:0 0 6px;"><strong style="color:#6E142C;">Vertical:</strong> ${escapeHtml(task.vertical.toUpperCase())} &nbsp;|&nbsp; <strong style="color:#6E142C;">Priority:</strong> ${escapeHtml(priority.toUpperCase())}</p>
           <p style="margin:0 0 6px;"><strong style="color:#6E142C;">Due Date:</strong> ${escapeHtml(task.due_date)}</p>
           ${task.description ? `<p style="margin:8px 0 0;color:#4A3B40;">${escapeHtml(task.description)}</p>` : ""}
         </div>
@@ -96,6 +111,8 @@ export async function notifyTaskAssignment(params: {
       replyTo: "hello@tkwebsolutions.in",
     });
     emailSent = mailRes.ok;
+    emailRef = mailRes.id || null;
+    emailErrMsg = mailRes.error;
     if (!mailRes.ok && !mailRes.skipped) {
       console.error("[TASK_ASSIGN_EMAIL_ERROR]", mailRes.error);
     }
@@ -106,9 +123,15 @@ export async function notifyTaskAssignment(params: {
   try {
     const db = await loadVaultSnapshot();
     const pushRes = await dispatchWebPushNotifications(db.push_subscriptions, {
-      title: `${isReassignment ? "Task Reassigned" : "New Task Assigned"}: ${task.title}`,
-      body: `Assigned by ${assignedBy} • Due ${task.due_date} (${(task.priority || "normal").toUpperCase()})`,
-      url: "/team",
+      title: `${label}: ${task.title}`,
+      body: `Assigned by ${assignedBy} • Due ${task.due_date}`,
+      excerpt: task.description || `${task.title} — Due ${task.due_date} (${priority.toUpperCase()})`,
+      priority,
+      category: "task",
+      sender: assignedBy,
+      deepLink,
+      url: deepLink,
+      logId,
       tag: `tk-task-${task.id}`,
       targetMemberNames: [task.assignee],
       targetEmails: member ? [member.primaryEmail, ...member.aliases] : undefined,
@@ -120,11 +143,41 @@ export async function notifyTaskAssignment(params: {
     console.error("[TASK_ASSIGN_PUSH_ERROR]", err);
   }
 
+  const recipientRow: CommunicationRecipient = {
+    name: task.assignee,
+    role: member?.designation || "Team Member",
+    email: recipientEmail,
+    phone: member?.phone || null,
+    status: emailSent || pushSent > 0 ? "sent" : emailErrMsg ? "failed" : "queued",
+    detail: `Mail=${emailSent ? "OK" : emailErrMsg || "Skipped"}, Push=${pushSent}/${pushTargeted}`,
+  };
+
+  await recordCommunicationLog({
+    id: logId,
+    sender_name: actorSession?.name || assignedBy,
+    sender_role: actorSession?.role || "super_admin",
+    sender_email: actorSession?.email || "founder@tkwebsolutions.in",
+    sender_session_id: buildSessionAuditId(actorSession),
+    recipients: [recipientRow],
+    channel: emailSent && pushSent > 0 ? "multi" : emailSent ? "email" : "push",
+    category: "task",
+    priority,
+    audience: "internal_team",
+    subject,
+    full_message: plainText,
+    delivery_status: emailSent || pushSent > 0 ? "sent" : emailErrMsg ? "failed" : "queued",
+    provider_ref: emailRef || `push:${pushSent}/${pushTargeted}`,
+    deep_link: deepLink,
+    source_type: "task",
+    source_id: task.id,
+  });
+
   return {
     emailSent,
     emailRecipient: recipientEmail,
     pushSent,
     pushTargeted,
+    logId,
   };
 }
 
@@ -132,21 +185,32 @@ export async function notifySuperAdminTaskEvent(params: {
   task: TeamTask;
   event: "accepted" | "completed";
   actorName: string;
+  actorSession?: Pick<SessionPayload, "name" | "role" | "email" | "iat"> | null;
   appOrigin?: string;
 }): Promise<{ emailSent: boolean; pushSent: number }> {
-  const { task, event, actorName, appOrigin } = params;
+  const { task, event, actorName, actorSession, appOrigin } = params;
   const founder = TEAM_ROSTER.find((m) => m.role === "super_admin");
   const origin = (appOrigin || "https://vault.tkwebsolutions.in").replace(/\/$/, "");
+  const logId = crypto.randomUUID();
+  const deepLink = `/comms?notice=${encodeURIComponent(logId)}`;
   const boardUrl = `${origin}/team`;
 
   const actionLabel = event === "accepted" ? "Task Accepted" : "Task Marked Completed";
+  const priority: CommsPriority = event === "completed" ? "high" : "normal";
+
   let pushSent = 0;
   try {
     const db = await loadVaultSnapshot();
     const pushRes = await dispatchWebPushNotifications(db.push_subscriptions, {
       title: `${actionLabel}: ${task.title}`,
       body: `${actorName} (${task.vertical.toUpperCase()}) • Due ${task.due_date}`,
-      url: "/team",
+      excerpt: `${actorName} updated task "${task.title}" (${event}). Due ${task.due_date}.`,
+      priority,
+      category: "task",
+      sender: actorName,
+      deepLink,
+      url: deepLink,
+      logId,
       tag: `tk-task-${event}-${task.id}`,
       targetMemberNames: founder ? [founder.name] : ["Tarun Singh"],
       targetEmails: founder ? [founder.primaryEmail, ...founder.aliases] : ["founder@tkwebsolutions.in"],
@@ -158,19 +222,21 @@ export async function notifySuperAdminTaskEvent(params: {
   }
 
   let emailSent = false;
+  let emailRef: string | null = null;
+  const textBody = [
+    `Namaste ${founder?.name || "Tarun Singh"},`,
+    ``,
+    `${actorName} has ${event === "accepted" ? "accepted" : "marked as completed"} the task:`,
+    `Task: ${task.title}`,
+    `Vertical: ${task.vertical.toUpperCase()}`,
+    `Timestamp: ${(event === "completed" ? task.completed_at : task.accepted_at) || new Date().toISOString()}`,
+    ``,
+    `Open Team Board:`,
+    boardUrl,
+  ].join("\n");
+
   if (event === "completed" && founder?.primaryEmail && actorName !== founder.name) {
     const subject = `[TK Vault] Task Completed by ${actorName}: ${task.title}`;
-    const text = [
-      `Namaste ${founder.name},`,
-      ``,
-      `${actorName} has marked the following task as completed:`,
-      `Task: ${task.title}`,
-      `Vertical: ${task.vertical.toUpperCase()}`,
-      `Completed At: ${task.completed_at || new Date().toISOString()}`,
-      ``,
-      `Review & Approve deliverables on Vault:`,
-      boardUrl,
-    ].join("\n");
     const html = `
     <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;border:1px solid #F3C6D0;border-radius:14px;overflow:hidden;background:#FFFFFF;color:#1F171A;">
       <div style="background:linear-gradient(135deg,#8B1E3F,#6E142C);color:#FFFFFF;padding:18px 22px;">
@@ -189,11 +255,40 @@ export async function notifySuperAdminTaskEvent(params: {
       to: founder.primaryEmail,
       subject,
       html,
-      text,
+      text: textBody,
       category: "alerts",
     });
     emailSent = mailRes.ok;
+    emailRef = mailRes.id || null;
   }
+
+  await recordCommunicationLog({
+    id: logId,
+    sender_name: actorSession?.name || actorName,
+    sender_role: actorSession?.role || "media",
+    sender_email: actorSession?.email || "team@tkwebsolutions.in",
+    sender_session_id: buildSessionAuditId(actorSession),
+    recipients: [
+      {
+        name: founder?.name || "Tarun Singh",
+        role: "Founder & Super Admin",
+        email: founder?.primaryEmail || "founder@tkwebsolutions.in",
+        phone: founder?.phone || null,
+        status: emailSent || pushSent > 0 ? "sent" : "queued",
+      },
+    ],
+    channel: emailSent && pushSent > 0 ? "multi" : emailSent ? "email" : "push",
+    category: "task",
+    priority,
+    audience: "internal_team",
+    subject: `${actionLabel}: ${task.title}`,
+    full_message: textBody,
+    delivery_status: emailSent || pushSent > 0 ? "sent" : "queued",
+    provider_ref: emailRef || `push:${pushSent}`,
+    deep_link: deepLink,
+    source_type: "task",
+    source_id: task.id,
+  });
 
   return { emailSent, pushSent };
 }

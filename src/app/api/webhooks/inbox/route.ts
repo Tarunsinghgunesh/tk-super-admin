@@ -66,12 +66,20 @@ export async function POST(req: Request) {
     is_read: false,
     reply_notes: "",
     status: "open",
+    recipient_mailbox: d.recipient_mailbox ? sanitizeText(d.recipient_mailbox, 254).toLowerCase() : null,
     created_at: new Date().toISOString(),
   };
 
   const created = await mutateLocalOrSupabase(
     async (sb) => {
-      const { data, error } = await sb.from("inbox_messages").insert(row).select().single();
+      let { data, error } = await sb.from("inbox_messages").insert(row).select().single();
+      if (error && /recipient_mailbox/i.test(error.message)) {
+        const legacyRow = { ...row };
+        delete legacyRow.recipient_mailbox;
+        const retry = await sb.from("inbox_messages").insert(legacyRow).select().single();
+        data = retry.data;
+        error = retry.error;
+      }
       if (error || !data) throw new Error(error?.message || "Insert failed");
       return data as InboxMessage;
     },
@@ -93,7 +101,12 @@ export async function POST(req: Request) {
   await dispatchWebPushNotifications(snapshot.push_subscriptions, {
     title: `New ${created.channel.toUpperCase()} Message`,
     body: `${created.sender_name}: ${created.subject}`,
-    url: "/inbox",
+    excerpt: created.preview,
+    priority: created.priority,
+    category: "update",
+    sender: created.sender_name,
+    deepLink: created.recipient_mailbox === "founder@tkwebsolutions.in" ? "/comms?tab=founder-mail" : "/inbox",
+    url: created.recipient_mailbox === "founder@tkwebsolutions.in" ? "/comms?tab=founder-mail" : "/inbox",
   });
 
   return NextResponse.json({ ok: true, message: created }, { status: 201 });

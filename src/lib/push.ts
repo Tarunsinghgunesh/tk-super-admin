@@ -1,5 +1,5 @@
 import * as webpush from "web-push";
-import { PushSubscriptionRecord } from "@/types/vault";
+import { CommsCategory, CommsPriority, PushSubscriptionRecord } from "@/types/vault";
 
 let vapidConfigured = false;
 
@@ -19,17 +19,25 @@ function ensureVapidConfigured(): boolean {
   return true;
 }
 
+export interface RichPushPayload {
+  title: string;
+  body: string;
+  excerpt?: string;
+  priority?: CommsPriority;
+  category?: CommsCategory;
+  sender?: string;
+  deepLink?: string;
+  url?: string;
+  tag?: string;
+  logId?: string;
+  targetMemberNames?: string[];
+  targetEmails?: string[];
+  includeUntagged?: boolean;
+}
+
 export async function dispatchWebPushNotifications(
   subscriptions: PushSubscriptionRecord[],
-  payload: {
-    title: string;
-    body: string;
-    url?: string;
-    tag?: string;
-    targetMemberNames?: string[];
-    targetEmails?: string[];
-    includeUntagged?: boolean;
-  }
+  payload: RichPushPayload
 ): Promise<{ sent: number; failed: number; targeted: number; vapidReady: boolean }> {
   const vapidReady = ensureVapidConfigured();
   const hasTargets =
@@ -59,10 +67,20 @@ export async function dispatchWebPushNotifications(
 
   let sent = 0;
   let failed = 0;
+  const resolvedDeepLink =
+    payload.deepLink ||
+    (payload.logId ? `/comms?notice=${encodeURIComponent(payload.logId)}` : payload.url || "/");
+
   const message = JSON.stringify({
     title: payload.title,
     body: payload.body,
-    url: payload.url || "/",
+    excerpt: payload.excerpt || payload.body,
+    priority: payload.priority || "normal",
+    category: payload.category || "update",
+    sender: payload.sender || "TK Web Solutions",
+    deepLink: resolvedDeepLink,
+    url: resolvedDeepLink,
+    logId: payload.logId || null,
     tag: payload.tag || "tk-vault-alert",
   });
 

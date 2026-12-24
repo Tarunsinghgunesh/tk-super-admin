@@ -367,6 +367,7 @@ export const inboxWebhookSchema = z.object({
   subject: z.string().min(1).max(200),
   body: z.string().min(1).max(4000),
   priority: z.enum(["urgent", "high", "normal", "low"]).default("normal"),
+  recipient_mailbox: z.string().email().max(254).optional().nullable(),
   website_hp: z.string().max(100).optional(),
 });
 
@@ -571,3 +572,45 @@ export const updateCashbookSchema = z.object({
 
 // Re-export unused optionalUrl reference cleanly if needed later
 export { optionalUrl };
+
+export const broadcastRecipientSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  role: z.string().max(80).optional(),
+  email: optionalEmail.optional().nullable(),
+  phone: z.string().max(40).optional().nullable(),
+});
+
+export const createBroadcastSchema = z.object({
+  category: z.enum(["timetable", "announcement", "offer", "news", "update"]),
+  priority: z.enum(["urgent", "high", "normal", "low"]).default("normal"),
+  audience: z.enum(["internal_team", "client_shareable"]).default("internal_team"),
+  subject: z.string().trim().min(2, "Subject / headline is required").max(220),
+  full_message: z.string().trim().min(3, "Message body is required").max(6000),
+  valid_until: z.string().max(40).optional().nullable(),
+  founder_seal: z.boolean().default(true),
+  attach_pdf: z.boolean().default(false),
+  channels: z.array(z.enum(["email", "push", "whatsapp"])).min(1),
+  recipients: z.array(broadcastRecipientSchema).min(1),
+});
+
+export const logExternalOutboxSchema = z.object({
+  channel: z.enum(["whatsapp", "email"]).default("whatsapp"),
+  category: z.enum(["task", "announcement", "timetable", "offer", "news", "update"]).default("update"),
+  priority: z.enum(["urgent", "high", "normal", "low"]).default("normal"),
+  audience: z.enum(["internal_team", "client_shareable"]).default("client_shareable"),
+  subject: z.string().trim().min(2).max(220),
+  full_message: z.string().trim().min(2).max(6000),
+  recipient_name: z.string().trim().min(1).max(120),
+  recipient_phone: z.string().max(40).optional().nullable(),
+  recipient_email: optionalEmail.optional().nullable(),
+  attachment_filename: z.string().max(160).optional().nullable(),
+  founder_seal: z.boolean().default(false),
+  valid_until: z.string().max(40).optional().nullable(),
+  source_type: z.string().max(60).optional().nullable(),
+  source_id: z.string().max(120).optional().nullable(),
+  deep_link: z.string().max(300).optional().nullable(),
+});
+
+export const retryOutboxSchema = z.object({
+  id: z.string().min(1, "Outbox log ID is required"),
+});

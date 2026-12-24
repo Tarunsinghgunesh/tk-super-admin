@@ -213,6 +213,7 @@ export interface Invoice {
   google_review_sent_at?: string | null;
   review_service_tag?: string | null;
   review_channel?: "whatsapp" | "email" | null;
+  recipient_mailbox?: string | null;
   created_at: string;
 }
 
@@ -281,6 +282,7 @@ export interface InboxMessage {
   google_review_sent_at?: string | null;
   review_service_tag?: string | null;
   review_channel?: "whatsapp" | "email" | null;
+  recipient_mailbox?: string | null;
   created_at: string;
 }
 
@@ -414,6 +416,64 @@ export interface ReviewRequestRecord {
   sent_at: string;
 }
 
+export type CommsCategory =
+  | "task"
+  | "announcement"
+  | "timetable"
+  | "offer"
+  | "news"
+  | "update";
+
+export type CommsPriority = "urgent" | "high" | "normal" | "low";
+export type CommsChannel = "whatsapp" | "email" | "push" | "multi";
+export type CommsDeliveryStatus = "queued" | "sent" | "opened_external" | "failed";
+export type CommsAudience = "internal_team" | "client_shareable";
+
+export interface CommunicationRecipient {
+  name: string;
+  role?: string;
+  email?: string | null;
+  phone?: string | null;
+  status: CommsDeliveryStatus;
+  detail?: string;
+}
+
+export interface FounderSealMeta {
+  signed_by: string;
+  designation: string;
+  seal_id: string;
+  valid_until?: string | null;
+  signed_at: string;
+}
+
+export interface CommunicationLog {
+  id: string;
+  sender_name: string;
+  sender_role: VaultRole;
+  sender_email: string;
+  sender_session_id: string;
+  recipient_summary: string;
+  recipients: CommunicationRecipient[];
+  channel: CommsChannel;
+  category: CommsCategory;
+  priority: CommsPriority;
+  audience: CommsAudience;
+  subject: string;
+  message_preview: string;
+  full_message: string;
+  attachment_filename: string | null;
+  founder_seal: boolean;
+  founder_seal_meta: FounderSealMeta | null;
+  valid_until: string | null;
+  delivery_status: CommsDeliveryStatus;
+  provider_ref: string | null;
+  deep_link: string | null;
+  source_type: string | null;
+  source_id: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
 export interface VaultDatabase {
   settings: AppSettings;
   properties: Property[];
@@ -430,6 +490,7 @@ export interface VaultDatabase {
   payout_records: TeamPayoutRecord[];
   custom_upi_links: CustomUpiPaymentLink[];
   review_requests: ReviewRequestRecord[];
+  communication_logs?: CommunicationLog[];
   quick_links: QuickLink[];
   push_subscriptions: PushSubscriptionRecord[];
   audit_logs: AuditLog[];

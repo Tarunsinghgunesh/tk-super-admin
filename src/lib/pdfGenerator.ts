@@ -739,3 +739,54 @@ export async function generateClientInvoicePdf(
   cursor.drawPageFooter();
   return cursor.doc.save();
 }
+
+export async function generateNoticeSummaryPdf(
+  params: {
+    referenceNo: string;
+    category: string;
+    priority: string;
+    audience: string;
+    subject: string;
+    body: string;
+    senderName: string;
+    recipientSummary: string;
+    validUntil?: string | null;
+    founderSeal: boolean;
+    sealId?: string | null;
+  },
+  settings: AppSettings,
+  assets?: PdfBrandAssets
+): Promise<Uint8Array> {
+  const { cursor, signatureImg } = await createBaseCursor(
+    settings,
+    assets,
+    `TK ${params.category.toUpperCase()}`,
+    params.referenceNo,
+    `Priority: ${params.priority.toUpperCase()}${params.validUntil ? ` | Valid Until: ${params.validUntil}` : ""}`
+  );
+
+  cursor.drawSectionTitle(`${params.category} Notice & Dispatch Details`);
+  cursor.drawParagraphs(
+    `Subject: ${params.subject}\nAudience: ${params.audience.replace(/_/g, " ").toUpperCase()}\nPrepared By: ${params.senderName}\nRecipients: ${params.recipientSummary}${params.validUntil ? `\nValid Until: ${params.validUntil}` : ""}`,
+    9.5,
+    4,
+    C_INK
+  );
+
+  cursor.drawSectionTitle("Full Notice / Timetable Content");
+  cursor.drawParagraphs(params.body, 10, 4, C_INK);
+
+  if (params.founderSeal) {
+    drawSignatureAndStampBlock(
+      cursor,
+      settings,
+      signatureImg,
+      params.recipientSummary.split(",")[0] || "Recipient",
+      `Verified Seal: ${params.sealId || "TK-SEAL-OFFICIAL"}`,
+      `${params.senderName} | Founder Seal Applied`
+    );
+  }
+
+  cursor.drawPageFooter();
+  return cursor.doc.save();
+}

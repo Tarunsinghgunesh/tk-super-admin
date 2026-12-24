@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Bell,
   BellRing,
   Building2,
@@ -17,6 +18,7 @@ import {
   Inbox,
   LayoutDashboard,
   LogOut,
+  MailCheck,
   Megaphone,
   Menu,
   Search,
@@ -41,6 +43,7 @@ const NAV_ITEMS = [
   { href: "/billing", label: "Invoices & Agreements", icon: FileSpreadsheet },
   { href: "/finance", label: "Cashbook, Petrol & UPI", icon: Wallet },
   { href: "/inbox", label: "Unified Inbox", icon: Inbox },
+  { href: "/comms", label: "Comms, Outbox & Mail", icon: MailCheck },
   { href: "/team", label: "Team & Work Board", icon: CheckSquare },
   { href: "/history", label: "Audit History", icon: History },
   { href: "/settings", label: "Settings & Apps", icon: Settings },
@@ -64,10 +67,13 @@ export function AppShell({
     toggleMute,
     pushPermission,
     pushSubscribed,
+    latestPushAlert,
+    dismissPushAlert,
     togglePushNotifications,
     canInstallPwa,
     promptInstallPwa,
   } = useVault();
+  const [dismissedUrgentId, setDismissedUrgentId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -414,7 +420,101 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto overflow-x-hidden">{children}</main>
+        <main className="flex-1 p-3.5 sm:p-6 max-w-7xl w-full mx-auto overflow-x-hidden">
+          {(() => {
+            const todayIso = new Date().toISOString().slice(0, 10);
+            const activeUrgentNotice = (data?.communication_logs || []).find(
+              (log) =>
+                log.priority === "urgent" &&
+                log.id !== dismissedUrgentId &&
+                (!log.valid_until || log.valid_until >= todayIso) &&
+                Date.now() - new Date(log.created_at).getTime() <= 48 * 60 * 60 * 1000
+            );
+            if (latestPushAlert) {
+              return (
+                <div className="no-print mb-4 rounded-2xl border border-[#8B1E3F]/30 bg-gradient-to-r from-[#FFF1F3] to-white px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertTriangle className="h-4 w-4 text-[#8B1E3F] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#6E142C] flex flex-wrap items-center gap-1.5">
+                        <span className="uppercase tracking-wider rounded bg-[#8B1E3F] text-white px-1.5 py-0.5 text-[10px]">
+                          {latestPushAlert.priority || "LIVE"}
+                        </span>
+                        <span className="truncate">{latestPushAlert.title}</span>
+                        {latestPushAlert.sender && (
+                          <span className="text-[11px] font-semibold text-[#5E4A51]">
+                            • from {latestPushAlert.sender}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-[#1F171A] mt-0.5 line-clamp-2">
+                        {latestPushAlert.excerpt || latestPushAlert.body}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Link
+                      href={latestPushAlert.deepLink || "/comms"}
+                      onClick={dismissPushAlert}
+                      className="rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-3 py-1.5 text-[11px] font-bold"
+                    >
+                      Open Full Notice
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={dismissPushAlert}
+                      className="rounded-lg p-1 text-[#6B5A60] hover:bg-[#FDE2E7]"
+                      aria-label="Dismiss notification banner"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            if (activeUrgentNotice) {
+              return (
+                <div className="no-print mb-4 rounded-2xl border border-[#8B1E3F]/30 bg-gradient-to-r from-[#FFF1F3] to-white px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertTriangle className="h-4 w-4 text-[#8B1E3F] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#6E142C] flex flex-wrap items-center gap-1.5">
+                        <span className="uppercase tracking-wider rounded bg-[#8B1E3F] text-white px-1.5 py-0.5 text-[10px]">
+                          URGENT PINNED
+                        </span>
+                        <span className="truncate">{activeUrgentNotice.subject}</span>
+                        <span className="text-[11px] font-semibold text-[#5E4A51]">
+                          • {activeUrgentNotice.sender_name}
+                        </span>
+                      </p>
+                      <p className="text-xs text-[#1F171A] mt-0.5 line-clamp-2">
+                        {activeUrgentNotice.message_preview}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Link
+                      href={`/comms?notice=${activeUrgentNotice.id}`}
+                      className="rounded-xl bg-[#8B1E3F] hover:bg-[#6E142C] text-white px-3 py-1.5 text-[11px] font-bold"
+                    >
+                      Inspect Notice
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedUrgentId(activeUrgentNotice.id)}
+                      className="rounded-lg p-1 text-[#6B5A60] hover:bg-[#FDE2E7]"
+                      aria-label="Dismiss urgent banner"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
+          {children}
+        </main>
       </div>
 
       <CommandSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />

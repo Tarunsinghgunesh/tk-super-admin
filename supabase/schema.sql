@@ -622,3 +622,48 @@ CREATE POLICY "service_role_full_access_review_requests" ON public.review_reques
 
 DROP POLICY IF EXISTS "service_role_full_access_team_agreements" ON public.team_agreements;
 CREATE POLICY "service_role_full_access_team_agreements" ON public.team_agreements FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+-- ---------------------------------------------------------------------------
+-- 21. Outbox & Communication Attribution Hub + Founder Mail Targeting
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.inbox_messages ADD COLUMN IF NOT EXISTS recipient_mailbox TEXT;
+CREATE INDEX IF NOT EXISTS idx_inbox_recipient_mailbox ON public.inbox_messages (recipient_mailbox, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.communication_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  sender_name TEXT NOT NULL,
+  sender_role TEXT NOT NULL,
+  sender_email TEXT NOT NULL,
+  sender_session_id TEXT NOT NULL,
+  recipient_summary TEXT NOT NULL,
+  recipients JSONB NOT NULL DEFAULT '[]'::JSONB,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'email', 'push', 'multi')),
+  category TEXT NOT NULL CHECK (category IN ('task', 'announcement', 'timetable', 'offer', 'news', 'update')),
+  priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('urgent', 'high', 'normal', 'low')),
+  audience TEXT NOT NULL DEFAULT 'internal_team' CHECK (audience IN ('internal_team', 'client_shareable')),
+  subject TEXT NOT NULL,
+  message_preview TEXT NOT NULL,
+  full_message TEXT NOT NULL,
+  attachment_filename TEXT,
+  founder_seal BOOLEAN NOT NULL DEFAULT FALSE,
+  founder_seal_meta JSONB,
+  valid_until DATE,
+  delivery_status TEXT NOT NULL DEFAULT 'queued' CHECK (delivery_status IN ('queued', 'sent', 'opened_external', 'failed')),
+  provider_ref TEXT,
+  deep_link TEXT,
+  source_type TEXT,
+  source_id TEXT,
+  sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_comms_created ON public.communication_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_comms_priority ON public.communication_logs (priority, category);
+CREATE INDEX IF NOT EXISTS idx_comms_sender ON public.communication_logs (sender_email, sender_role);
+
+ALTER TABLE public.communication_logs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.communication_logs FROM anon, authenticated;
+GRANT ALL ON TABLE public.communication_logs TO service_role;
+
+DROP POLICY IF EXISTS "service_role_full_access_communication_logs" ON public.communication_logs;
+CREATE POLICY "service_role_full_access_communication_logs" ON public.communication_logs FOR ALL TO service_role USING (true) WITH CHECK (true);

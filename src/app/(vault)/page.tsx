@@ -315,21 +315,35 @@ export default function OverviewDashboardPage() {
       ) : (
         <div className="space-y-6">
           {/* Live Sync Status Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFF1F3]/80 border border-[#FDE2E7] px-3.5 sm:px-4 py-2.5">
             <span className="text-xs font-semibold text-[#5E4A51]">
               Last synced:{" "}
               <strong className="font-mono text-[#6E142C]">
                 {lastSyncedAt ? formatIstSyncTime(lastSyncedAt) : "Syncing..."}
               </strong>
             </span>
-            <button
-              onClick={() => refreshData()}
-              disabled={syncing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] hover:bg-[#FDE2E7]/60 px-3 py-1.5 text-xs font-bold text-[#8B1E3F] disabled:opacity-60"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-              <span>{syncing ? "Syncing..." : "Refresh"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/comms?tab=composer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#F3C6D0] hover:bg-[#FDE2E7]/60 px-3 py-1.5 text-xs font-bold text-[#6E142C]"
+              >
+                <span>Timetable / Broadcast</span>
+              </Link>
+              <Link
+                href="/comms"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#F3C6D0] hover:bg-[#FDE2E7]/60 px-3 py-1.5 text-xs font-bold text-[#8B1E3F]"
+              >
+                <span>Outbox &amp; Mail</span>
+              </Link>
+              <button
+                onClick={() => refreshData()}
+                disabled={syncing}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#FDE2E7] hover:bg-[#FDE2E7]/60 px-3 py-1.5 text-xs font-bold text-[#8B1E3F] disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                <span>{syncing ? "Syncing..." : "Refresh"}</span>
+              </button>
+            </div>
           </div>
 
           {/* Top KPI Row */}

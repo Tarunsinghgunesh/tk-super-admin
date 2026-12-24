@@ -789,6 +789,7 @@ export function createInitialSeed(): VaultDatabase {
       },
     ],
     review_requests: [],
+    communication_logs: [],
     quick_links: [
       {
         id: "99999999-9999-4999-8999-999999999901",

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireVaultRoles } from "@/lib/auth";
+import { buildSessionAuditId, recordCommunicationLog } from "@/lib/commsOutbox";
 import { mutateLocalOrSupabase, recordAuditLog } from "@/lib/db";
 import {
   buildServiceReviewCopy,
@@ -203,6 +204,33 @@ export async function POST(req: Request) {
         return record;
       }
     );
+
+    await recordCommunicationLog({
+      sender_name: auth.session.name,
+      sender_role: auth.session.role,
+      sender_email: auth.session.email,
+      sender_session_id: buildSessionAuditId(auth.session),
+      recipients: [
+        {
+          name: clientName,
+          email: channel === "email" ? contactTarget : null,
+          phone: channel === "whatsapp" ? contactTarget : null,
+          status: channel === "whatsapp" ? "opened_external" : "sent",
+        },
+      ],
+      channel,
+      category: "update",
+      priority: "normal",
+      audience: "client_shareable",
+      subject: copy.emailSubject,
+      full_message: channel === "whatsapp" ? copy.whatsappText : copy.emailBody,
+      delivery_status: channel === "whatsapp" ? "opened_external" : "sent",
+      provider_ref: channel === "whatsapp" ? "wa.me" : "resend",
+      deep_link: "/inbox",
+      source_type: "review",
+      source_id: record.id,
+      sent_at: nowIso,
+    });
 
     await recordAuditLog({
       actor: auth.session.name,

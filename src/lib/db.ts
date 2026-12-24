@@ -10,6 +10,7 @@ import {
   BikePetrolLog,
   BrandBoostClient,
   CashbookEntry,
+  CommunicationLog,
   CustomUpiPaymentLink,
   InboxMessage,
   Invoice,
@@ -162,6 +163,9 @@ function normalizeVaultDatabase(rawDb: Partial<VaultDatabase>): VaultDatabase {
     review_requests: Array.isArray(rawDb.review_requests)
       ? rawDb.review_requests
       : [],
+    communication_logs: Array.isArray(rawDb.communication_logs)
+      ? rawDb.communication_logs
+      : [],
     quick_links: rawDb.quick_links ?? seed.quick_links,
     push_subscriptions: rawDb.push_subscriptions ?? seed.push_subscriptions,
     cashbook_entries: Array.isArray(rawDb.cashbook_entries)
@@ -237,6 +241,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     payoutsRes,
     upiLinksRes,
     reviewsRes,
+    commsRes,
     linksRes,
     pushRes,
     cashbookRes,
@@ -257,6 +262,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     sb.from("payout_records").select("*").order("created_at", { ascending: false }),
     sb.from("custom_upi_links").select("*").order("created_at", { ascending: false }),
     sb.from("review_requests").select("*").order("sent_at", { ascending: false }).limit(200),
+    sb.from("communication_logs").select("*").order("created_at", { ascending: false }).limit(400),
     sb.from("quick_links").select("*").order("created_at", { ascending: false }),
     sb.from("push_subscriptions").select("*").order("created_at", { ascending: false }),
     sb.from("cashbook_entries").select("*").order("entry_date", { ascending: false }).order("created_at", { ascending: false }),
@@ -280,6 +286,7 @@ export async function loadVaultSnapshot(): Promise<VaultDatabase> {
     payout_records: payoutsRes.error ? [] : ((payoutsRes.data as TeamPayoutRecord[]) || []),
     custom_upi_links: upiLinksRes.error ? [] : ((upiLinksRes.data as CustomUpiPaymentLink[]) || []),
     review_requests: reviewsRes.error ? [] : ((reviewsRes.data as ReviewRequestRecord[]) || []),
+    communication_logs: commsRes.error ? [] : ((commsRes.data as CommunicationLog[]) || []),
     quick_links: (linksRes.data as QuickLink[]) || [],
     push_subscriptions: (pushRes.data as PushSubscriptionRecord[]) || [],
     cashbook_entries: cashbookRes.error ? [] : ((cashbookRes.data as CashbookEntry[]) || []),

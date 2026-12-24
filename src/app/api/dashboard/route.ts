@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireFounderSession } from "@/lib/auth";
 import { isSupabaseConfigured, loadVaultSnapshot } from "@/lib/db";
+import { filterCommunicationLogsForSession } from "@/lib/commsOutbox";
 import { DEFAULT_GOOGLE_REVIEW_URL } from "@/lib/messaging";
 import { getRolePermissions } from "@/lib/rbac";
 
@@ -14,6 +15,10 @@ export async function GET() {
 
   // Strictly scope payload based on authenticated role
   const scopedSnapshot = { ...snapshot };
+  scopedSnapshot.communication_logs = filterCommunicationLogsForSession(
+    snapshot.communication_logs || [],
+    session
+  );
 
   // Explicit Dispatch Gate for Team Member Agreements:
   // Non-super-admin roles ONLY see agreements explicitly dispatched ("sent" or "acknowledged") to THEM.

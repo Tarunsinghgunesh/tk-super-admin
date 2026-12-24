@@ -133,6 +133,37 @@ export function ClientCommunicationActions({
           : buildWhatsAppInvoiceUrl(invoice, settings, pdfUrl);
     if (url) {
       window.open(url, "_blank", "noopener,noreferrer");
+      const subjectLabel =
+        mode === "advance"
+          ? `50% Advance Request (₹${advanceAmount.toLocaleString("en-IN")}) — ${invoice.invoice_number}`
+          : mode === "reminder"
+            ? `Payment Reminder — ${invoice.invoice_number} (Due ₹${due.toLocaleString("en-IN")})`
+            : `Official Invoice — ${invoice.invoice_number}`;
+      const previewText =
+        mode === "advance"
+          ? `WhatsApp 50% advance request of ₹${advanceAmount.toLocaleString("en-IN")} sent to ${invoice.client_name} (${invoice.business_name}).${pdfUrl ? ` Link: ${pdfUrl}` : ""}`
+          : mode === "reminder"
+            ? `WhatsApp pending reminder for ${invoice.invoice_number} (Balance ₹${due.toLocaleString("en-IN")}) opened for ${invoice.client_name}.`
+            : `WhatsApp invoice ${invoice.invoice_number} (Total ₹${invoice.total_amount.toLocaleString("en-IN")}) opened for ${invoice.client_name}.`;
+      fetch("/api/comms/outbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel: "whatsapp",
+          category: mode === "advance" || mode === "reminder" ? "update" : "update",
+          priority: mode === "reminder" ? "high" : "normal",
+          audience: "client_shareable",
+          recipient_name: `${invoice.client_name}${invoice.business_name ? ` (${invoice.business_name})` : ""}`,
+          recipient_phone: invoice.client_phone,
+          recipient_email: invoice.client_email || undefined,
+          subject: subjectLabel,
+          full_message: previewText,
+          attachment_filename: pdfUrl ? `${invoice.invoice_number}.pdf` : undefined,
+          source_type: sourceType,
+          source_id: invoice.id,
+          deep_link: pdfUrl || "/billing",
+        }),
+      }).catch(() => undefined);
     }
   }
 

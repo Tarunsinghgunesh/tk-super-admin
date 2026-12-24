@@ -1,4 +1,4 @@
-const CACHE_NAME = "tk-super-admin-v1";
+const CACHE_NAME = "tk-super-admin-v2";
 const STATIC_ASSETS = ["/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -35,7 +35,13 @@ self.addEventListener("push", (event) => {
   let payload = {
     title: "TK Super Admin OS",
     body: "New command center alert received.",
-    url: "/",
+    excerpt: "",
+    priority: "normal",
+    category: "update",
+    sender: "TK Vault",
+    deepLink: "/comms",
+    url: "/comms",
+    logId: null,
     tag: "tk-vault-alert",
   };
 
@@ -48,15 +54,35 @@ self.addEventListener("push", (event) => {
     }
   }
 
+  const priority = String(payload.priority || "normal").toLowerCase();
+  const isUrgent = priority === "urgent";
+  const prefix = isUrgent ? "[URGENT] " : priority === "high" ? "[HIGH] " : "";
+  const fullBody = [
+    payload.sender ? `From ${payload.sender}: ` : "",
+    payload.excerpt || payload.body,
+  ]
+    .join("")
+    .slice(0, 260);
+  const targetUrl = payload.deepLink || payload.url || "/comms";
+
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(payload.title, {
-        body: payload.body,
+      self.registration.showNotification(`${prefix}${payload.title}`, {
+        body: fullBody,
         icon: "/icon-192.png",
         badge: "/icon-192.png",
         tag: payload.tag || "tk-vault-alert",
-        data: { url: payload.url || "/" },
-        vibrate: [150, 80, 150],
+        requireInteraction: isUrgent,
+        data: {
+          url: targetUrl,
+          deepLink: targetUrl,
+          priority,
+          category: payload.category,
+          sender: payload.sender,
+          excerpt: payload.excerpt || payload.body,
+          logId: payload.logId || null,
+        },
+        vibrate: isUrgent ? [220, 90, 220, 90, 220] : [140, 60, 140],
       }),
       self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
         clients.forEach((client) => {
@@ -69,7 +95,8 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "/";
+  const notifData = event.notification.data || {};
+  const targetUrl = notifData.deepLink || notifData.url || "/comms";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
